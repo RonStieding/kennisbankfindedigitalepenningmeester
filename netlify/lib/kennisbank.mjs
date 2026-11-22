@@ -41,7 +41,7 @@ function paragraafUit(p) {
 }
 
 // Actuele goedgekeurde versie per hoofdstuk: één hoofdstuk, of alle hoofdstukken die een organisatie ziet
-// (de landelijke hoofdstukken plus, bij een lokale organisatie, haar eigen hoofdstukken).
+// (de landelijke hoofdstukken plus, bij een lokale organisatie, haar eigen hoofdstukken). '*' = alles.
 async function actueleVersies(sql, hoofdstukId = null, organisatie = LANDELIJK) {
   const rijen = hoofdstukId
     ? await sql`
@@ -63,10 +63,10 @@ async function actueleVersies(sql, hoofdstukId = null, organisatie = LANDELIJK) 
         FROM hoofdstuk_versie v
         JOIN hoofdstuk h ON h.id = v.hoofdstuk_id
         WHERE v.status = 'goedgekeurd'
-          AND (h.organisatie_id = ${LANDELIJK} OR h.organisatie_id = ${organisatie})
+          AND (${organisatie} = '*' OR h.organisatie_id = ${LANDELIJK} OR h.organisatie_id = ${organisatie})
           AND v.id = (SELECT MAX(v2.id) FROM hoofdstuk_versie v2
                       WHERE v2.hoofdstuk_id = v.hoofdstuk_id AND v2.status = 'goedgekeurd')
-        ORDER BY (h.organisatie_id <> ${LANDELIJK}), h.nummer`;
+        ORDER BY (h.organisatie_id <> ${LANDELIJK}), h.organisatie_id, h.nummer`;
   return rijen;
 }
 
@@ -88,7 +88,7 @@ async function paragrafenVan(sql, versieId = null, organisatie = LANDELIJK) {
     JOIN hoofdstuk_versie v ON v.id = p.hoofdstuk_versie_id
     JOIN hoofdstuk h ON h.id = v.hoofdstuk_id
     WHERE v.status = 'goedgekeurd'
-      AND (h.organisatie_id = ${LANDELIJK} OR h.organisatie_id = ${organisatie})
+      AND (${organisatie} = '*' OR h.organisatie_id = ${LANDELIJK} OR h.organisatie_id = ${organisatie})
       AND v.id = (SELECT MAX(v2.id) FROM hoofdstuk_versie v2
                   WHERE v2.hoofdstuk_id = v.hoofdstuk_id AND v2.status = 'goedgekeurd')
     ORDER BY v.hoofdstuk_id, p.volgorde`;
@@ -122,7 +122,7 @@ async function bijlagenVan(sql, hoofdstukId = null, organisatie = LANDELIJK) {
                  b.bestand_sleutel, b.bestandsnaam, b.bestand_grootte, b.goedgekeurd_door,
                  CAST(b.goedgekeurd_op AS TEXT) AS goedgekeurd_op
           FROM bijlage b JOIN hoofdstuk h ON h.id = b.hoofdstuk_id
-          WHERE b.status = 'actief' AND (h.organisatie_id = ${LANDELIJK} OR h.organisatie_id = ${organisatie})
+          WHERE b.status = 'actief' AND (${organisatie} = '*' OR h.organisatie_id = ${LANDELIJK} OR h.organisatie_id = ${organisatie})
           ORDER BY b.bijlage_id`;
 }
 

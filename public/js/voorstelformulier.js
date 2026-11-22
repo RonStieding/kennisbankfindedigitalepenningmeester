@@ -2,7 +2,7 @@
 // Opent als venster over de pagina. Na opslaan ga je naar het voorstel.
 import {
   maakVoorstel, voorstelActie, gekozenRedacteur, kiesRedacteur, haalRedacteuren, SOORT_NAAM, datumNL,
-  haalOrganisaties, haalKennisbank, gekozenOrganisatie, LANDELIJK,
+  haalOrganisaties, landelijkeTitels, organisatieUitAdres, LANDELIJK,
 } from "./data.js";
 import { markdownNaarHtml, escapeHtml } from "./tekst.js";
 import { vergelijkHtml } from "./vergelijk.js";
@@ -21,11 +21,13 @@ function veld(label, invoer, hulp = "") {
   return `<label class="vv-veld">${label}${hulp ? `<span class="hulp">${hulp}</span>` : ""}${invoer}</label>`;
 }
 
-// opties: { soort, hoofdstuk: {id, title}, sectie, bestaand }
+// opties: { soort, hoofdstuk: {id, title}, sectie, bestaand, voorinvullen, alleenGemeentes }
+// voorinvullen (alleen bij een nieuw hoofdstuk): { organisatie_id, bij_hoofdstukken } als startwaarden.
+// alleenGemeentes: bij een aanvulling vanaf een landelijk hoofdstuk staat "Alle clubs" niet in de keuzelijst.
 export async function openVoorstelFormulier(opties) {
   if (!venster) maakVenster();
-  const { soort, hoofdstuk, sectie, bestaand } = opties;
-  const b = bestaand || {};
+  const { soort, hoofdstuk, sectie, bestaand, voorinvullen, alleenGemeentes } = opties;
+  const b = bestaand || voorinvullen || {};
   const metTekst = soort === "wijzigen" || soort === "toevoegen";
   const basisTekst = soort === "wijzigen" ? sectie.body : "";
   const basisTitel = soort === "wijzigen" ? sectie.title : "";
@@ -37,9 +39,10 @@ export async function openVoorstelFormulier(opties) {
   let organisaties = [], landelijk = [];
   if (soort === "nieuw_hoofdstuk") {
     try { organisaties = await haalOrganisaties(); } catch { organisaties = []; }
-    try { landelijk = (await haalKennisbank(LANDELIJK)).hoofdstukken.map((h) => h.chapter); } catch { landelijk = []; }
+    if (alleenGemeentes) organisaties = organisaties.filter((o) => o.kind !== "landelijk");
+    landelijk = [...(await landelijkeTitels()).entries()].map(([id, title]) => ({ id, title }));
   }
-  const orgNu = b.organisatie_id || gekozenOrganisatie();
+  const orgNu = b.organisatie_id || organisatieUitAdres() || LANDELIJK;
   const bijNu = new Set(b.bij_hoofdstukken || []);
 
   const kop = {
@@ -64,17 +67,16 @@ export async function openVoorstelFormulier(opties) {
         </div>
 
         ${soort === "nieuw_hoofdstuk" ? `
-          ${organisaties.length > 1 ? veld("Voor wie is dit hoofdstuk?", `<select class="veld" name="organisatie_id" ${bestaand ? "disabled" : ""}>${organisaties.map((o) =>
-            `<option value="${escapeHtml(o.id)}"${o.id === orgNu ? " selected" : ""}>${escapeHtml(o.kind === "landelijk" ? "Landelijk (alle clubs)" : o.name)}</option>`).join("")}</select>`,
-            "Een lokaal hoofdstuk geldt alleen voor die gemeente of opdrachtgever.") : ""}
+          ${organisaties.length > 1 || alleenGemeentes ? veld("Voor wie geldt deze tekst?", `<select class="veld" name="organisatie_id" ${bestaand ? "disabled" : ""}>${organisaties.map((o) =>
+            `<option value="${escapeHtml(o.id)}"${o.id === orgNu ? " selected" : ""}>${escapeHtml(o.kind === "landelijk" ? "Alle clubs (landelijk)" : `Alleen ${o.name}`)}</option>`).join("")}</select>`) : ""}
+          ${veld("Titel", `<input class="veld" name="hoofdstuk_titel" maxlength="200" required value="${escapeHtml(b.hoofdstuk_titel || "")}">`)}
+          ${veld("Korte omschrijving", `<textarea class="veld" name="hoofdstuk_omschrijving" rows="2" required>${escapeHtml(b.hoofdstuk_omschrijving || "")}</textarea>`, "Eén of twee zinnen voor de tegel op de startpagina.")}
+          ${veld("Tekst", `<textarea class="veld vv-tekst" name="nieuw_tekst" rows="10" required>${escapeHtml(b.nieuw_tekst || "")}</textarea>`, "Tip: begin een regel met <code>## </code> voor een tussenkop, bijvoorbeeld <code>## Wie kan aanvragen?</code> Elke tussenkop wordt een eigen vraag in het hoofdstuk.")}
           <fieldset class="vv-bij" ${orgNu === LANDELIJK ? "hidden" : ""}>
-            <legend>Hoort bij landelijk hoofdstuk</legend>
-            <p class="hulp">Fin geeft de lokale tekst mee als aanvulling bij deze hoofdstukken. Kies er één of meer.</p>
-            <div class="vv-bij-lijst">${landelijk.map((c) => `<label><input type="checkbox" name="bij" value="${escapeHtml(c.id)}"${bijNu.has(c.id) ? " checked" : ""}> ${escapeHtml(c.id)} ${escapeHtml(c.title)}</label>`).join("")}</div>
+            <legend>Bij welke landelijke hoofdstukken hoort deze tekst?</legend>
+            <p class="hulp">Krijgt Fin van iemand uit deze gemeente een vraag over een van deze hoofdstukken, dan geeft hij deze tekst er ook bij. Kies er één of meer.</p>
+            <div class="vv-bij-lijst">${landelijk.map((c) => `<label><input type="checkbox" name="bij" value="${escapeHtml(c.id)}"${bijNu.has(c.id) ? " checked" : ""}> ${escapeHtml(c.id)} – ${escapeHtml(c.title)}</label>`).join("")}</div>
           </fieldset>
-          ${veld("Titel van het hoofdstuk", `<input class="veld" name="hoofdstuk_titel" maxlength="200" required value="${escapeHtml(b.hoofdstuk_titel || "")}">`)}
-          ${veld("Korte omschrijving", `<textarea class="veld" name="hoofdstuk_omschrijving" rows="2" required>${escapeHtml(b.hoofdstuk_omschrijving || "")}</textarea>`, "Eén of twee zinnen. Deze tekst staat op de tegel op de startpagina.")}
-          ${veld("Tekst", `<textarea class="veld vv-tekst" name="nieuw_tekst" rows="10" required>${escapeHtml(b.nieuw_tekst || "")}</textarea>`, "Tekst vóór het eerste kopje wordt de inleiding. Elke regel die begint met <code>## </code> wordt een eigen paragraaf met die titel, bijvoorbeeld <code>## Wie kan aanvragen?</code>")}
         ` : ""}
 
         ${soort === "verwijderen" ? `
@@ -164,7 +166,7 @@ export async function openVoorstelFormulier(opties) {
         g.organisatie_id = org;
         g.bij_hoofdstukken = org === LANDELIJK ? [] : [...form.querySelectorAll('input[name="bij"]:checked')].map((x) => x.value);
         if (org !== LANDELIJK && !g.bij_hoofdstukken.length) {
-          melding.textContent = "Kies bij welk landelijk hoofdstuk deze lokale tekst hoort.";
+          melding.textContent = "Kies bij welke landelijke hoofdstukken deze tekst hoort.";
           melding.hidden = false;
           return;
         }

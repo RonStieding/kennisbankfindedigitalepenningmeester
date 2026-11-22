@@ -1,6 +1,6 @@
 import {
   haalKennisbank, aantalVerlopen, datumNL, hoofdstukNummer, haalOrganisaties, maakOrganisatie,
-  gekozenOrganisatie, kiesOrganisatie, LANDELIJK,
+  tweeCijfers, onderwerpenTekst, isLokaal,
 } from "./data.js";
 import { platteTekst, normaliseer, zoektermen, scoor, fragment, markeer, escapeHtml } from "./tekst.js";
 import { beeldenTerugval, kopZoekbalk, toonFout, toonRedacteurKeuze } from "./algemeen.js";
@@ -12,21 +12,22 @@ const standaardEl = document.getElementById("standaard");
 
 let index = null; // zoekindex, per paragraaf
 
-const orgBalkEl = document.getElementById("org-balk");
+const gemeentesEl = document.getElementById("gemeentes");
 let organisaties = [];
+let titels = new Map(); // landelijk hoofdstuk-ID → titel
 
 function tegelHtml(h) {
   const c = h.chapter;
   const verlopen = aantalVerlopen(h);
   const voorstellen = h.open_proposals ?? 0;
-  const lokaal = c.organisation && c.organisation !== LANDELIJK;
+  const lokaal = isLokaal(c);
   const gewijzigd = c.base_changed || [];
   return `
     <a class="tegel${lokaal ? " lokaal" : ""}" href="/hoofdstuk.html?h=${c.id}">
-      <span class="nr${lokaal ? " nr-lokaal" : ""}" aria-hidden="true">${escapeHtml(hoofdstukNummer(c))}</span>
+      <span class="nr" aria-hidden="true">${tweeCijfers(c.number)}</span>
       <h3><span class="sr-only">Hoofdstuk ${escapeHtml(hoofdstukNummer(c))}: </span>${escapeHtml(c.title)}</h3>
-      ${lokaal && c.extends?.length ? `<span class="koppeling">Aanvulling op ${c.extends.map(escapeHtml).join(", ")}</span>` : ""}
-      ${gewijzigd.length ? `<span class="status verlopen"><span aria-hidden="true">!</span> Landelijke tekst ${gewijzigd.map(escapeHtml).join(", ")} gewijzigd</span>` : ""}
+      ${lokaal && c.extends?.length ? `<span class="koppeling">Hoort bij: ${escapeHtml(onderwerpenTekst(c.extends, titels))}</span>` : ""}
+      ${gewijzigd.length ? `<span class="status verlopen"><span aria-hidden="true">!</span> Nakijken: landelijke tekst aangepast</span>` : ""}
       <p>${escapeHtml(c.description)}</p>
       <span class="meta">
         <span class="num">v${escapeHtml(h.version.number)} · ${datumNL(h.version.date)}</span>
@@ -42,44 +43,57 @@ function tegelHtml(h) {
     </a>`;
 }
 
-// Keuze van de kennisbank: landelijk, of een gemeente met haar eigen hoofdstukken erbij.
-function toonOrganisatieBalk(huidig) {
-  if (!orgBalkEl) return;
-  const org = organisaties.find((o) => o.id === huidig);
-  orgBalkEl.innerHTML = `
-    <label for="org-keuze" class="org-label">Kennisbank voor</label>
-    <select id="org-keuze" class="veld org-keuze">
-      ${organisaties.map((o) => `<option value="${escapeHtml(o.id)}"${o.id === huidig ? " selected" : ""}>${escapeHtml(o.kind === "landelijk" ? "Landelijk (alle clubs)" : o.name)}</option>`).join("")}
-    </select>
-    <button type="button" class="knop tweede klein" id="org-nieuw">+ Organisatie toevoegen</button>
-    <span class="hulp org-uitleg">${org && org.kind !== "landelijk"
-      ? `Je ziet de landelijke hoofdstukken plus de eigen hoofdstukken van ${escapeHtml(org.name)} (ID's beginnen met ${escapeHtml(org.prefix)}-). Dit is wat de Fin van ${escapeHtml(org.name)} weet.`
-      : "Je ziet de landelijke kennisbank. Kies een gemeente om ook haar eigen hoofdstukken te zien."}</span>
+// Gemeentes: per gemeente haar eigen teksten, en een gemeente toevoegen.
+function gemeentesHtml(lokaal) {
+  const gemeentes = organisaties.filter((o) => o.kind !== "landelijk");
+  const blokken = gemeentes.map((o) => {
+    const eigen = lokaal.filter((h) => h.chapter.organisation === o.id);
+    return `
+      <div class="gemeente">
+        <h3 class="gemeente-naam">${escapeHtml(o.name)}</h3>
+        <div class="tegels">
+          ${eigen.map(tegelHtml).join("")}
+          <a class="tegel nieuw" href="/voorstellen.html?nieuw=hoofdstuk&organisatie=${encodeURIComponent(o.id)}">
+            <span class="plus" aria-hidden="true">+</span>
+            <strong>Tekst voor ${escapeHtml(o.name)} toevoegen</strong>
+            <span class="hulp">Gaat ook door de goedkeuring.</span>
+          </a>
+        </div>
+      </div>`;
+  }).join("");
+  return `
+    <h2 id="gemeentes-kop">Gemeentes</h2>
+    <p class="hulp gemeentes-uitleg">Teksten die alleen gelden voor één gemeente. De Fin van die gemeente geeft ze mee bij de landelijke hoofdstukken waar ze bij horen.</p>
+    ${blokken || `<p class="hulp">Er zijn nog geen gemeentes.</p>`}
+    <button type="button" class="knop tweede klein" id="org-nieuw">+ Gemeente toevoegen</button>
     <form class="org-formulier" id="org-formulier" hidden>
-      <label class="vv-veld">Naam<input class="veld" name="naam" maxlength="100" placeholder="bijvoorbeeld Gemeente Utrecht" required></label>
-      <label class="vv-veld">Afkorting<span class="hulp">2 tot 5 hoofdletters, komt voor alle ID's (bijvoorbeeld UTR-H01). Kan later niet meer worden gewijzigd.</span>
+      <label class="vv-veld">Naam van de gemeente of opdrachtgever<input class="veld" name="naam" maxlength="100" placeholder="bijvoorbeeld Gemeente Utrecht" required></label>
+      <label class="vv-veld org-code">Korte code<span class="hulp">Voor de nummering, bijvoorbeeld UTR.</span>
         <input class="veld" name="voorvoegsel" maxlength="5" placeholder="UTR" required></label>
-      <button type="submit" class="knop hoofd klein">Aanmaken</button>
+      <button type="submit" class="knop hoofd klein">Toevoegen</button>
       <button type="button" class="knop tekstknop klein" id="org-annuleren">Annuleren</button>
       <p class="melding fout" role="alert" hidden></p>
     </form>`;
-  document.getElementById("org-keuze").addEventListener("change", (e) => {
-    kiesOrganisatie(e.target.value);
-    const url = new URL(location.href);
-    url.searchParams.delete("organisatie");
-    history.replaceState(null, "", url);
-    laadStart();
-  });
+}
+
+function koppelGemeenteFormulier() {
   const form = document.getElementById("org-formulier");
   document.getElementById("org-nieuw").addEventListener("click", () => { form.hidden = false; form.naam.focus(); });
+  // Korte code automatisch voorstellen uit de naam ("Gemeente Utrecht" → "UTR"); aanpassen mag.
+  let codeAangepast = false;
+  form.voorvoegsel.addEventListener("input", () => { codeAangepast = true; });
+  form.naam.addEventListener("input", () => {
+    if (codeAangepast) return;
+    const kern = form.naam.value.replace(/^\s*gemeente\s+/i, "").normalize("NFKD").replace(/[^A-Za-z]/g, "");
+    form.voorvoegsel.value = kern.slice(0, 3).toUpperCase();
+  });
   document.getElementById("org-annuleren").addEventListener("click", () => { form.hidden = true; });
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
     const melding = form.querySelector(".melding");
     melding.hidden = true;
     try {
-      const nieuw = await maakOrganisatie({ naam: form.naam.value, voorvoegsel: form.voorvoegsel.value });
-      kiesOrganisatie(nieuw.id);
+      await maakOrganisatie({ naam: form.naam.value, voorvoegsel: form.voorvoegsel.value });
       laadStart();
     } catch (fout) {
       melding.textContent = fout.message;
@@ -91,23 +105,23 @@ function toonOrganisatieBalk(huidig) {
 async function laadStart() {
   try {
     organisaties = await haalOrganisaties().catch(() => []);
-    const { organisatie, hoofdstukken } = await haalKennisbank(gekozenOrganisatie());
-    const org = organisaties.find((o) => o.id === organisatie);
-    toonOrganisatieBalk(organisatie);
+    const { hoofdstukken } = await haalKennisbank();
 
-    const landelijk = hoofdstukken.filter((h) => h.chapter.organisation === LANDELIJK || !h.chapter.organisation);
-    const lokaal = hoofdstukken.filter((h) => h.chapter.organisation && h.chapter.organisation !== LANDELIJK);
-    const nieuwTegel = (tekst) => `
-      <a class="tegel nieuw" href="/voorstellen.html?nieuw=hoofdstuk&organisatie=${encodeURIComponent(organisatie)}">
+    const landelijk = hoofdstukken.filter((h) => !isLokaal(h.chapter));
+    const lokaal = hoofdstukken.filter((h) => isLokaal(h.chapter));
+    titels = new Map(landelijk.map((h) => [h.chapter.id, h.chapter.title]));
+    tegelsEl.innerHTML = landelijk.map(tegelHtml).join("") + `
+      <a class="tegel nieuw" href="/voorstellen.html?nieuw=hoofdstuk">
         <span class="plus" aria-hidden="true">+</span>
-        <strong>${tekst}</strong>
+        <strong>Hoofdstuk toevoegen</strong>
         <span class="hulp">Een nieuw hoofdstuk gaat ook door de goedkeuring.</span>
       </a>`;
-    tegelsEl.innerHTML = org && org.kind !== "landelijk"
-      ? `<h3 class="tegels-kop">Eigen hoofdstukken van ${escapeHtml(org.name)}</h3>
-         ${lokaal.map(tegelHtml).join("")}${nieuwTegel(`Hoofdstuk voor ${escapeHtml(org.name)} toevoegen`)}
-         <h3 class="tegels-kop">Landelijke hoofdstukken</h3>${landelijk.map(tegelHtml).join("")}`
-      : hoofdstukken.map(tegelHtml).join("") + nieuwTegel("Hoofdstuk toevoegen");
+    if (gemeentesEl) {
+      gemeentesEl.innerHTML = gemeentesHtml(lokaal);
+      const naar = document.getElementById("naar-gemeentes");
+      if (naar) naar.hidden = false;
+      koppelGemeenteFormulier();
+    }
 
     const totVerlopen = hoofdstukken.reduce((n, h) => n + aantalVerlopen(h), 0);
     const totVoorstellen = hoofdstukken.reduce((n, h) => n + (h.open_proposals ?? 0), 0);
@@ -184,7 +198,8 @@ function zoek(invoer) {
     const sectie = document.createElement("section");
     sectie.className = "res-hoofdstuk";
     const h3 = document.createElement("h3");
-    h3.textContent = `Hoofdstuk ${hoofdstukNummer(h)} — ${h.title} (${lijst.length})`;
+    const herkomst = isLokaal(h) ? (organisaties.find((o) => o.id === h.organisation)?.name || "Gemeente") : `Hoofdstuk ${tweeCijfers(h.number)}`;
+    h3.textContent = `${herkomst} — ${h.title} (${lijst.length})`;
     sectie.appendChild(h3);
     for (const t of lijst) {
       const a = document.createElement("a");

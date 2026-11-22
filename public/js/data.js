@@ -36,28 +36,18 @@ async function haalApi(pad, opties = {}) {
 }
 
 // ---------- organisaties ----------
-// De gekozen organisatie (landelijk, of een gemeente met een eigen laag) wordt in deze browser bewaard.
-// ?organisatie=rotterdam in het adres kiest er direct een.
+// Landelijk (alle clubs) en gemeentes of opdrachtgevers met een eigen laag. Er is geen "modus": waar je
+// iets wijzigt, daar geldt het voor. ?organisatie=rotterdam in het adres vult alleen een formulier voor.
 
 export const LANDELIJK = "landelijk";
-const SLEUTEL_ORGANISATIE = "fin-organisatie";
 
-export function gekozenOrganisatie() {
-  const uitAdres = new URLSearchParams(location.search).get("organisatie");
-  if (uitAdres && /^[a-z][a-z0-9-]{1,39}$/.test(uitAdres)) {
-    kiesOrganisatie(uitAdres);
-    return uitAdres;
-  }
-  try { return localStorage.getItem(SLEUTEL_ORGANISATIE) || LANDELIJK; } catch { return LANDELIJK; }
+export function organisatieUitAdres() {
+  const id = new URLSearchParams(location.search).get("organisatie");
+  return id && /^[a-z][a-z0-9-]{1,39}$/.test(id) ? id : null;
 }
 
-export function kiesOrganisatie(id) {
-  try {
-    if (id && id !== LANDELIJK) localStorage.setItem(SLEUTEL_ORGANISATIE, id);
-    else localStorage.removeItem(SLEUTEL_ORGANISATIE);
-  } catch { /* opslag niet beschikbaar */ }
-  kennisbankBelofte = null;
-}
+// Oude bewaarde keuze uit een eerdere testversie opruimen.
+try { localStorage.removeItem("fin-organisatie"); } catch { /* geen opslag */ }
 
 let organisatiesBelofte = null;
 export function haalOrganisaties() {
@@ -70,25 +60,41 @@ export function maakOrganisatie(gegevens) {
   return postJson("/api/organisaties", gegevens).then((d) => d.organisatie);
 }
 
-// Toont "RTM-H01" voor lokale hoofdstukken en "04" voor landelijke.
+// Titels van de landelijke hoofdstukken (H04 → "Contributie en ledenbetalingen"), om in gewone woorden
+// te tonen bij welke landelijke hoofdstukken een gemeentetekst hoort.
+let titelsBelofte = null;
+export function landelijkeTitels() {
+  if (!titelsBelofte) {
+    titelsBelofte = haalApi("/api/kennisbank?organisatie=" + LANDELIJK)
+      .then((d) => new Map(d.hoofdstukken.map((h) => [h.chapter.id, h.chapter.title])))
+      .catch(() => new Map());
+  }
+  return titelsBelofte;
+}
+
+// "H05 – Overige inkomsten · H04 – Contributie en ledenbetalingen".
+// Een punt als scheiding, omdat veel titels zelf al "en" of een komma bevatten.
+export function onderwerpenTekst(ids, titels) {
+  return (ids || []).map((id) => hoofdstukLabel(id, titels)).join(" · ");
+}
+
+// "H05 – Overige inkomsten": nummer én titel, zodat duidelijk is dat het om een landelijk hoofdstuk gaat.
+export function hoofdstukLabel(id, titels) {
+  const t = titels.get(id);
+  return t ? `${id} – ${t}` : id;
+}
+
+export const isLokaal = (chapter) => Boolean(chapter?.organisation && chapter.organisation !== LANDELIJK);
+
+// Toont "RTM-H01" voor lokale hoofdstukken en "04" voor landelijke (exports en zoekresultaten).
 export function hoofdstukNummer(chapter) {
   return chapter.organisation && chapter.organisation !== LANDELIJK ? chapter.id : tweeCijfers(chapter.number);
 }
 
+// Alle goedgekeurde hoofdstukken: landelijk en van alle gemeentes.
 let kennisbankBelofte = null;
-let kennisbankVoor = null;
-export function haalKennisbank(organisatie = gekozenOrganisatie()) {
-  if (!kennisbankBelofte || kennisbankVoor !== organisatie) {
-    kennisbankVoor = organisatie;
-    kennisbankBelofte = haalApi("/api/kennisbank?organisatie=" + encodeURIComponent(organisatie)).catch((e) => {
-      // Bestaat de bewaarde organisatie niet meer, val dan terug op de landelijke kennisbank.
-      if (e.status === 404 && organisatie !== LANDELIJK) {
-        kiesOrganisatie(LANDELIJK);
-        return haalKennisbank(LANDELIJK);
-      }
-      throw e;
-    });
-  }
+export function haalKennisbank() {
+  if (!kennisbankBelofte) kennisbankBelofte = haalApi("/api/kennisbank");
   return kennisbankBelofte;
 }
 
