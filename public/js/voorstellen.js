@@ -13,7 +13,10 @@ const params = new URLSearchParams(location.search);
 const hoofdEl = document.getElementById("voorstellen");
 
 function onderwerp(v) {
-  if (v.soort === "nieuw_hoofdstuk") return `Nieuw hoofdstuk: ${v.hoofdstuk_titel || v.titel}`;
+  if (v.soort === "nieuw_hoofdstuk") {
+    const lokaal = v.organisatie_id && v.organisatie_id !== "landelijk" ? ` (${v.organisatie_id})` : "";
+    return `Nieuw hoofdstuk${lokaal}: ${v.hoofdstuk_titel || v.titel}`;
+  }
   if (v.soort.startsWith("bijlage_")) return `${v.hoofdstuk_id} · ${v.bijlage_id || "nieuwe bijlage"} · ${v.titel || ""}`;
   const plek = v.soort === "toevoegen" ? `na ${v.na_paragraaf_id}` : v.paragraaf_id;
   return `${v.hoofdstuk_id} · ${plek} · ${v.titel || ""}`;
@@ -118,10 +121,13 @@ function vergelijkingHtml(v) {
   }
   if (v.soort === "nieuw_hoofdstuk") {
     return `<dl class="vs-velden">
+        ${v.organisatie_id && v.organisatie_id !== "landelijk" ? `<dt>Voor</dt><dd>${escapeHtml(v.organisatie_id)} (lokaal hoofdstuk)</dd>
+        <dt>Hoort bij</dt><dd>${(v.bij_hoofdstukken || []).map(escapeHtml).join(", ") || "–"}</dd>` : `<dt>Voor</dt><dd>Landelijk (alle clubs)</dd>`}
         <dt>Titel</dt><dd>${escapeHtml(v.hoofdstuk_titel || "")}</dd>
         <dt>Korte omschrijving</dt><dd>${escapeHtml(v.hoofdstuk_omschrijving || "")}</dd>
       </dl>
-      <h3>Inleiding</h3><div class="md vv-weergave">${markdownNaarHtml(v.nieuw_tekst || "")}</div>`;
+      <p class="hulp">Elk kopje (##) wordt na goedkeuring een eigen paragraaf.</p>
+      <div class="md vv-weergave">${markdownNaarHtml(v.nieuw_tekst || "")}</div>`;
   }
   if (v.soort === "verwijderen") {
     return `<p>Deze paragraaf verdwijnt uit het hoofdstuk:</p><pre class="vergelijking"><del>${escapeHtml(v.basis_tekst || "")}</del></pre>`;

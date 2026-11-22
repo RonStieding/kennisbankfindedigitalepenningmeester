@@ -349,3 +349,28 @@ pre.vergelijking ins { background: #FFE58A; text-decoration: none; }
 .index-hs h2 a { color: var(--zwart); text-decoration: none; }
 .index-hs h2 a:hover { text-decoration: underline; text-decoration-color: var(--fin-rood); }
 .index-hs td:first-child, .index-hs td:last-child { white-space: nowrap; }
+
+/* ---------- Organisaties: landelijk en lokaal (gemeentes) ---------- */
+.org-balk { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 8px 0 20px; }
+.org-label { font-weight: 600; }
+.org-keuze { width: auto; min-width: 220px; }
+.org-uitleg { flex-basis: 100%; }
+.org-formulier { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 12px;
+  background: var(--grijs-licht); border-radius: var(--radius); padding: 12px 16px; }
+.org-formulier .vv-veld { flex: 1 1 220px; margin: 0; }
+.org-formulier .melding { flex-basis: 100%; margin: 0; }
+.tegels-kop { grid-column: 1 / -1; font-size: 18px; margin: 8px 0 -4px; }
+.tegel.lokaal { border-top-color: var(--grijs-midden); }
+.tegel .nr.nr-lokaal, .hs-kop .nr.nr-lokaal { font-size: 26px; letter-spacing: .02em; }
+.tegel .koppeling { font-size: 13px; font-weight: 600; color: var(--grijs-midden); }
+.lokaal-melding { border-left: 4px solid var(--fin-rood); background: var(--grijs-licht); border-radius: var(--radius);
+  padding: 12px 16px; margin: 8px 0 16px; }
+.lokaal-melding p { margin: 0; }
+.lokaal-melding p + p { margin-top: 8px; }
+.lokaal-melding .label { margin-right: 6px; }
+.melding.let-op { background: #FFF1DD; border-left: 4px solid var(--status-verlopen); }
+.aanvullingen { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.aanvullingen .hulp { display: block; }
+.vv-bij { border: 1px solid var(--grijs-lijn); border-radius: var(--radius); padding: 8px 12px 12px; margin: 0 0 16px; }
+.vv-bij legend { font-weight: 600; padding: 0 4px; }
+.vv-bij-lijst { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 4px 16px; font-size: 15px; }

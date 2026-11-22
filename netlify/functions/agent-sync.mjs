@@ -8,8 +8,13 @@ const bestandscontrole = maakBestandscontrole(() => getStore({ name: "bijlagen",
 
 export default maakAgentHandler({
   getToken: () => process.env.KNOWLEDGE_SYNC_TOKEN,
-  getSnapshot: async () => bouwAgentSnapshot(await leesAgentRijen(db().pool), bestandscontrole),
+  // Zonder organisatie: de landelijke kennisbank (contract 1). Met organisatie: landelijk + lokaal (contract 2).
+  // Een onbekende organisatie geeft null en dus 404.
+  getSnapshot: async (organisatie = null) => {
+    const rijen = await leesAgentRijen(db().pool, organisatie);
+    return rijen ? bouwAgentSnapshot(rijen, bestandscontrole) : null;
+  },
 });
 
 // Methoden worden in Edge én handler gecontroleerd: ook POST/HEAD krijgt JSON 405.
-export const config = { path: ["/api/agent/manifest", "/api/agent/export"] };
+export const config = { path: ["/api/agent/manifest", "/api/agent/export", "/api/agent/kb/:organisatie/manifest", "/api/agent/kb/:organisatie/export"] };

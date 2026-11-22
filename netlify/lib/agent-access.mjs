@@ -1,10 +1,23 @@
 // Alleen Web APIs: gedeeld door de Deno Edge Function en Node Functions.
+import { BIJLAGE_ID } from "./ids.mjs";
+
+// Landelijke kennisbank (ongewijzigd) en per organisatie: /api/agent/kb/rotterdam/manifest en /export.
 export const AGENT_PATHS = ["/api/agent/manifest", "/api/agent/export"];
+const ORGANISATIE_PAD = /^\/api\/agent\/kb\/([a-z][a-z0-9-]{1,39})\/(manifest|export)$/;
+
+// Geeft { organisatie, soort } voor een agentpad, of null. organisatie null = landelijke kennisbank.
+export function agentPad(pathname) {
+  if (pathname === "/api/agent/manifest") return { organisatie: null, soort: "manifest" };
+  if (pathname === "/api/agent/export") return { organisatie: null, soort: "export" };
+  const m = ORGANISATIE_PAD.exec(pathname);
+  return m ? { organisatie: m[1], soort: m[2] } : null;
+}
+
+export const isAgentPad = (pathname) => agentPad(pathname) !== null;
 
 // Publieke download van goedgekeurde bestandsbijlagen: /api/publiek/bijlage/H03-B02
 // Geen login en geen token. De Function levert uitsluitend actieve, goedgekeurde bijlagen.
 export const PUBLIEK_BIJLAGE_PAD = "/api/publiek/bijlage/";
-const BIJLAGE_ID = /^H\d{2}-B\d{2,}$/;
 
 export function isPubliekeBijlageAanvraag(url) {
   return url.pathname.startsWith(PUBLIEK_BIJLAGE_PAD);
@@ -35,7 +48,7 @@ export function agentAntwoord(data, status = 200, extraHeaders = {}) {
 }
 
 export async function controleerAgentToegang(request, token) {
-  if (!AGENT_PATHS.includes(new URL(request.url).pathname)) {
+  if (!isAgentPad(new URL(request.url).pathname)) {
     return agentAntwoord({ error: "not_found" }, 404);
   }
   // Uitsluitend een apart, lang servicetoken; browsercookies geven hier geen toegang.

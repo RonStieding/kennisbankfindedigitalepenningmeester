@@ -13,7 +13,7 @@
 // Een cookie is dus niet na te maken zonder het wachtwoord, en na het wijzigen van
 // SITE_PASSWORD zijn alle bestaande sessies direct ongeldig.
 
-import { AGENT_PATHS, controleerAgentToegang, isPubliekeBijlageAanvraag } from "../lib/agent-access.mjs";
+import { isAgentPad, controleerAgentToegang, isPubliekeBijlageAanvraag } from "../lib/agent-access.mjs";
 
 const COOKIE = "fin_sessie";
 const SESSIEDUUR_SECONDEN = 14 * 24 * 60 * 60; // 14 dagen
@@ -26,7 +26,7 @@ export default async (request) => {
   const url = new URL(request.url);
   // Apart read-only slot, vóór browserlogin. Een servicetoken verleent nergens
   // anders toegang en wordt in de Node Function opnieuw gecontroleerd.
-  if (AGENT_PATHS.includes(url.pathname)) {
+  if (isAgentPad(url.pathname)) {
     return (await controleerAgentToegang(request, Netlify.env.get("KNOWLEDGE_SYNC_TOKEN"))) || undefined;
   }
   // Publieke download van goedgekeurde bijlagen: de Function controleert zelf status en soort.

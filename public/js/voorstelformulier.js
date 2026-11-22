@@ -1,6 +1,9 @@
 // Formulier voor een voorstel: paragraaf wijzigen, toevoegen of verwijderen, of een nieuw hoofdstuk.
 // Opent als venster over de pagina. Na opslaan ga je naar het voorstel.
-import { maakVoorstel, voorstelActie, gekozenRedacteur, kiesRedacteur, haalRedacteuren, SOORT_NAAM, datumNL } from "./data.js";
+import {
+  maakVoorstel, voorstelActie, gekozenRedacteur, kiesRedacteur, haalRedacteuren, SOORT_NAAM, datumNL,
+  haalOrganisaties, haalKennisbank, gekozenOrganisatie, LANDELIJK,
+} from "./data.js";
 import { markdownNaarHtml, escapeHtml } from "./tekst.js";
 import { vergelijkHtml } from "./vergelijk.js";
 
@@ -30,6 +33,15 @@ export async function openVoorstelFormulier(opties) {
   let namen = [];
   try { namen = await haalRedacteuren(); } catch { namen = []; }
 
+  // Nieuw hoofdstuk: voor welke organisatie, en bij welke landelijke hoofdstukken het hoort.
+  let organisaties = [], landelijk = [];
+  if (soort === "nieuw_hoofdstuk") {
+    try { organisaties = await haalOrganisaties(); } catch { organisaties = []; }
+    try { landelijk = (await haalKennisbank(LANDELIJK)).hoofdstukken.map((h) => h.chapter); } catch { landelijk = []; }
+  }
+  const orgNu = b.organisatie_id || gekozenOrganisatie();
+  const bijNu = new Set(b.bij_hoofdstukken || []);
+
   const kop = {
     wijzigen: `Wijziging voorstellen voor ${sectie?.id ?? ""}`,
     toevoegen: `Nieuwe paragraaf voorstellen na ${sectie?.id ?? ""}`,
@@ -52,9 +64,17 @@ export async function openVoorstelFormulier(opties) {
         </div>
 
         ${soort === "nieuw_hoofdstuk" ? `
+          ${organisaties.length > 1 ? veld("Voor wie is dit hoofdstuk?", `<select class="veld" name="organisatie_id" ${bestaand ? "disabled" : ""}>${organisaties.map((o) =>
+            `<option value="${escapeHtml(o.id)}"${o.id === orgNu ? " selected" : ""}>${escapeHtml(o.kind === "landelijk" ? "Landelijk (alle clubs)" : o.name)}</option>`).join("")}</select>`,
+            "Een lokaal hoofdstuk geldt alleen voor die gemeente of opdrachtgever.") : ""}
+          <fieldset class="vv-bij" ${orgNu === LANDELIJK ? "hidden" : ""}>
+            <legend>Hoort bij landelijk hoofdstuk</legend>
+            <p class="hulp">Fin geeft de lokale tekst mee als aanvulling bij deze hoofdstukken. Kies er één of meer.</p>
+            <div class="vv-bij-lijst">${landelijk.map((c) => `<label><input type="checkbox" name="bij" value="${escapeHtml(c.id)}"${bijNu.has(c.id) ? " checked" : ""}> ${escapeHtml(c.id)} ${escapeHtml(c.title)}</label>`).join("")}</div>
+          </fieldset>
           ${veld("Titel van het hoofdstuk", `<input class="veld" name="hoofdstuk_titel" maxlength="200" required value="${escapeHtml(b.hoofdstuk_titel || "")}">`)}
           ${veld("Korte omschrijving", `<textarea class="veld" name="hoofdstuk_omschrijving" rows="2" required>${escapeHtml(b.hoofdstuk_omschrijving || "")}</textarea>`, "Eén of twee zinnen. Deze tekst staat op de tegel op de startpagina.")}
-          ${veld("Inleiding", `<textarea class="veld vv-tekst" name="nieuw_tekst" rows="8" required>${escapeHtml(b.nieuw_tekst || "")}</textarea>`, "De eerste paragraaf van het hoofdstuk. Meer paragrafen voeg je na goedkeuring toe.")}
+          ${veld("Tekst", `<textarea class="veld vv-tekst" name="nieuw_tekst" rows="10" required>${escapeHtml(b.nieuw_tekst || "")}</textarea>`, "Tekst vóór het eerste kopje wordt de inleiding. Elke regel die begint met <code>## </code> wordt een eigen paragraaf met die titel, bijvoorbeeld <code>## Wie kan aanvragen?</code>")}
         ` : ""}
 
         ${soort === "verwijderen" ? `
@@ -98,6 +118,9 @@ export async function openVoorstelFormulier(opties) {
 
   const form = venster.querySelector("form");
   const melding = form.querySelector(".melding");
+  form.organisatie_id?.addEventListener("change", () => {
+    form.querySelector(".vv-bij").hidden = form.organisatie_id.value === LANDELIJK;
+  });
   const voorbeeld = form.querySelector(".vv-voorbeeld");
 
   function werkVoorbeeldBij() {
@@ -135,6 +158,17 @@ export async function openVoorstelFormulier(opties) {
       }
       const g = Object.fromEntries(new FormData(form).entries());
       delete g.redacteur;
+      delete g.bij;
+      if (soort === "nieuw_hoofdstuk") {
+        const org = form.organisatie_id?.value || orgNu;
+        g.organisatie_id = org;
+        g.bij_hoofdstukken = org === LANDELIJK ? [] : [...form.querySelectorAll('input[name="bij"]:checked')].map((x) => x.value);
+        if (org !== LANDELIJK && !g.bij_hoofdstukken.length) {
+          melding.textContent = "Kies bij welk landelijk hoofdstuk deze lokale tekst hoort.";
+          melding.hidden = false;
+          return;
+        }
+      }
       const leeg = [...form.querySelectorAll("[required]")].find((el) => !el.value.trim());
       if (leeg) { melding.textContent = "Vul alle verplichte velden in."; melding.hidden = false; leeg.focus(); return; }
 

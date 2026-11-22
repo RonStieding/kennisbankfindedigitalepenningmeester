@@ -35,14 +35,65 @@ async function haalApi(pad, opties = {}) {
   return data;
 }
 
+// ---------- organisaties ----------
+// De gekozen organisatie (landelijk, of een gemeente met een eigen laag) wordt in deze browser bewaard.
+// ?organisatie=rotterdam in het adres kiest er direct een.
+
+export const LANDELIJK = "landelijk";
+const SLEUTEL_ORGANISATIE = "fin-organisatie";
+
+export function gekozenOrganisatie() {
+  const uitAdres = new URLSearchParams(location.search).get("organisatie");
+  if (uitAdres && /^[a-z][a-z0-9-]{1,39}$/.test(uitAdres)) {
+    kiesOrganisatie(uitAdres);
+    return uitAdres;
+  }
+  try { return localStorage.getItem(SLEUTEL_ORGANISATIE) || LANDELIJK; } catch { return LANDELIJK; }
+}
+
+export function kiesOrganisatie(id) {
+  try {
+    if (id && id !== LANDELIJK) localStorage.setItem(SLEUTEL_ORGANISATIE, id);
+    else localStorage.removeItem(SLEUTEL_ORGANISATIE);
+  } catch { /* opslag niet beschikbaar */ }
+  kennisbankBelofte = null;
+}
+
+let organisatiesBelofte = null;
+export function haalOrganisaties() {
+  if (!organisatiesBelofte) organisatiesBelofte = haalApi("/api/organisaties").then((d) => d.organisaties);
+  return organisatiesBelofte;
+}
+
+export function maakOrganisatie(gegevens) {
+  organisatiesBelofte = null;
+  return postJson("/api/organisaties", gegevens).then((d) => d.organisatie);
+}
+
+// Toont "RTM-H01" voor lokale hoofdstukken en "04" voor landelijke.
+export function hoofdstukNummer(chapter) {
+  return chapter.organisation && chapter.organisation !== LANDELIJK ? chapter.id : tweeCijfers(chapter.number);
+}
+
 let kennisbankBelofte = null;
-export function haalKennisbank() {
-  if (!kennisbankBelofte) kennisbankBelofte = haalApi("/api/kennisbank");
+let kennisbankVoor = null;
+export function haalKennisbank(organisatie = gekozenOrganisatie()) {
+  if (!kennisbankBelofte || kennisbankVoor !== organisatie) {
+    kennisbankVoor = organisatie;
+    kennisbankBelofte = haalApi("/api/kennisbank?organisatie=" + encodeURIComponent(organisatie)).catch((e) => {
+      // Bestaat de bewaarde organisatie niet meer, val dan terug op de landelijke kennisbank.
+      if (e.status === 404 && organisatie !== LANDELIJK) {
+        kiesOrganisatie(LANDELIJK);
+        return haalKennisbank(LANDELIJK);
+      }
+      throw e;
+    });
+  }
   return kennisbankBelofte;
 }
 
 export function haalHoofdstuk(id) {
-  if (!/^H\d{2}$/.test(id)) return Promise.reject(new ApiFout(400, `Onbekend hoofdstuk: ${id || "(geen)"}`));
+  if (!/^(?:[A-Z]{2,5}-)?H\d{2,}$/.test(id)) return Promise.reject(new ApiFout(400, `Onbekend hoofdstuk: ${id || "(geen)"}`));
   return haalApi("/api/hoofdstuk?id=" + encodeURIComponent(id));
 }
 
