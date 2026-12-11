@@ -405,6 +405,12 @@ pre.vergelijking ins { background: #FFE58A; text-decoration: none; }
 .lokaal-melding.alleen-lezen { border-left-color: var(--grijs-midden); }
 .alleen-lezen-acties { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
 
+/* Voorstellen: label per gemeente en één akkoord-vinkje */
+.vs-org { display: inline-block; width: fit-content; font-size: 12px; font-weight: 700; color: var(--fin-rood); background: #fdecee; border-radius: 999px; padding: 1px 10px; }
+.vs-checkvragen { margin: 4px 0 12px; padding-left: 20px; color: var(--grijs-midden); font-size: 14px; }
+.vs-akkoord { display: flex; gap: 8px; align-items: center; font-size: 16px; padding: 10px 12px; background: var(--grijs-licht); border-radius: var(--radius); cursor: pointer; }
+.vs-akkoord input { width: 18px; height: 18px; }
+
 /* Gemeentes op de startpagina */
 .kop-rij { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; }
 .naar-gemeentes { font-size: 15px; color: var(--tekst, inherit); white-space: nowrap; }
