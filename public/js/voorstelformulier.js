@@ -1,6 +1,9 @@
 // Formulier voor een voorstel: paragraaf wijzigen, toevoegen of verwijderen, of een nieuw hoofdstuk.
 // Opent als venster over de pagina. Na opslaan ga je naar het voorstel.
-import { maakVoorstel, voorstelActie, gekozenRedacteur, kiesRedacteur, haalRedacteuren, SOORT_NAAM, datumNL } from "./data.js";
+import {
+  maakVoorstel, voorstelActie, gekozenRedacteur, kiesRedacteur, haalRedacteuren, SOORT_NAAM, datumNL,
+  haalOrganisaties, landelijkeTitels, organisatieUitAdres, LANDELIJK,
+} from "./data.js";
 import { markdownNaarHtml, escapeHtml } from "./tekst.js";
 import { vergelijkHtml } from "./vergelijk.js";
 
@@ -18,17 +21,29 @@ function veld(label, invoer, hulp = "") {
   return `<label class="vv-veld">${label}${hulp ? `<span class="hulp">${hulp}</span>` : ""}${invoer}</label>`;
 }
 
-// opties: { soort, hoofdstuk: {id, title}, sectie, bestaand }
+// opties: { soort, hoofdstuk: {id, title}, sectie, bestaand, voorinvullen, alleenGemeentes }
+// voorinvullen (alleen bij een nieuw hoofdstuk): { organisatie_id, bij_hoofdstukken } als startwaarden.
+// alleenGemeentes: bij een aanvulling vanaf een landelijk hoofdstuk staat "Alle clubs" niet in de keuzelijst.
 export async function openVoorstelFormulier(opties) {
   if (!venster) maakVenster();
-  const { soort, hoofdstuk, sectie, bestaand } = opties;
-  const b = bestaand || {};
+  const { soort, hoofdstuk, sectie, bestaand, voorinvullen, alleenGemeentes } = opties;
+  const b = bestaand || voorinvullen || {};
   const metTekst = soort === "wijzigen" || soort === "toevoegen";
   const basisTekst = soort === "wijzigen" ? sectie.body : "";
   const basisTitel = soort === "wijzigen" ? sectie.title : "";
 
   let namen = [];
   try { namen = await haalRedacteuren(); } catch { namen = []; }
+
+  // Nieuw hoofdstuk: voor welke organisatie, en bij welke landelijke hoofdstukken het hoort.
+  let organisaties = [], landelijk = [];
+  if (soort === "nieuw_hoofdstuk") {
+    try { organisaties = await haalOrganisaties(); } catch { organisaties = []; }
+    if (alleenGemeentes) organisaties = organisaties.filter((o) => o.kind !== "landelijk");
+    landelijk = [...(await landelijkeTitels()).entries()].map(([id, title]) => ({ id, title }));
+  }
+  const orgNu = b.organisatie_id || organisatieUitAdres() || LANDELIJK;
+  const bijNu = new Set(b.bij_hoofdstukken || []);
 
   const kop = {
     wijzigen: `Wijziging voorstellen voor ${sectie?.id ?? ""}`,
@@ -52,9 +67,16 @@ export async function openVoorstelFormulier(opties) {
         </div>
 
         ${soort === "nieuw_hoofdstuk" ? `
-          ${veld("Titel van het hoofdstuk", `<input class="veld" name="hoofdstuk_titel" maxlength="200" required value="${escapeHtml(b.hoofdstuk_titel || "")}">`)}
-          ${veld("Korte omschrijving", `<textarea class="veld" name="hoofdstuk_omschrijving" rows="2" required>${escapeHtml(b.hoofdstuk_omschrijving || "")}</textarea>`, "Eén of twee zinnen. Deze tekst staat op de tegel op de startpagina.")}
-          ${veld("Inleiding", `<textarea class="veld vv-tekst" name="nieuw_tekst" rows="8" required>${escapeHtml(b.nieuw_tekst || "")}</textarea>`, "De eerste paragraaf van het hoofdstuk. Meer paragrafen voeg je na goedkeuring toe.")}
+          ${organisaties.length > 1 || alleenGemeentes ? veld("Voor wie geldt deze tekst?", `<select class="veld" name="organisatie_id" ${bestaand ? "disabled" : ""}>${organisaties.map((o) =>
+            `<option value="${escapeHtml(o.id)}"${o.id === orgNu ? " selected" : ""}>${escapeHtml(o.kind === "landelijk" ? "Alle clubs (landelijk)" : `Alleen ${o.name}`)}</option>`).join("")}</select>`) : ""}
+          ${veld("Titel", `<input class="veld" name="hoofdstuk_titel" maxlength="200" required value="${escapeHtml(b.hoofdstuk_titel || "")}">`)}
+          ${veld("Korte omschrijving", `<textarea class="veld" name="hoofdstuk_omschrijving" rows="2" required>${escapeHtml(b.hoofdstuk_omschrijving || "")}</textarea>`, "Eén of twee zinnen voor de tegel op de startpagina.")}
+          ${veld("Tekst", `<textarea class="veld vv-tekst" name="nieuw_tekst" rows="10" required>${escapeHtml(b.nieuw_tekst || "")}</textarea>`, "Tip: begin een regel met <code>## </code> voor een tussenkop, bijvoorbeeld <code>## Wie kan aanvragen?</code> Elke tussenkop wordt een eigen vraag in het hoofdstuk.")}
+          <fieldset class="vv-bij" ${orgNu === LANDELIJK ? "hidden" : ""}>
+            <legend>Bij welke landelijke hoofdstukken hoort deze tekst?</legend>
+            <p class="hulp">Krijgt Fin van iemand uit deze gemeente een vraag over een van deze hoofdstukken, dan geeft hij deze tekst er ook bij. Kies er één of meer.</p>
+            <div class="vv-bij-lijst">${landelijk.map((c) => `<label><input type="checkbox" name="bij" value="${escapeHtml(c.id)}"${bijNu.has(c.id) ? " checked" : ""}> ${escapeHtml(c.id)} – ${escapeHtml(c.title)}</label>`).join("")}</div>
+          </fieldset>
         ` : ""}
 
         ${soort === "verwijderen" ? `
@@ -98,6 +120,9 @@ export async function openVoorstelFormulier(opties) {
 
   const form = venster.querySelector("form");
   const melding = form.querySelector(".melding");
+  form.organisatie_id?.addEventListener("change", () => {
+    form.querySelector(".vv-bij").hidden = form.organisatie_id.value === LANDELIJK;
+  });
   const voorbeeld = form.querySelector(".vv-voorbeeld");
 
   function werkVoorbeeldBij() {
@@ -135,6 +160,17 @@ export async function openVoorstelFormulier(opties) {
       }
       const g = Object.fromEntries(new FormData(form).entries());
       delete g.redacteur;
+      delete g.bij;
+      if (soort === "nieuw_hoofdstuk") {
+        const org = form.organisatie_id?.value || orgNu;
+        g.organisatie_id = org;
+        g.bij_hoofdstukken = org === LANDELIJK ? [] : [...form.querySelectorAll('input[name="bij"]:checked')].map((x) => x.value);
+        if (org !== LANDELIJK && !g.bij_hoofdstukken.length) {
+          melding.textContent = "Kies bij welke landelijke hoofdstukken deze tekst hoort.";
+          melding.hidden = false;
+          return;
+        }
+      }
       const leeg = [...form.querySelectorAll("[required]")].find((el) => !el.value.trim());
       if (leeg) { melding.textContent = "Vul alle verplichte velden in."; melding.hidden = false; leeg.focus(); return; }
 

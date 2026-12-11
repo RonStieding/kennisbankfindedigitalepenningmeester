@@ -1,7 +1,7 @@
 // Pagina "Openstaande voorstellen": overzicht en één voorstel met beoordeling.
 import {
   haalVoorstellen, haalVoorstel, voorstelActie, haalHoofdstuk, gekozenRedacteur,
-  SOORT_NAAM, statusLabel, datumTijdNL, datumNL,
+  SOORT_NAAM, statusLabel, datumTijdNL, datumNL, haalOrganisaties, landelijkeTitels, onderwerpenTekst,
 } from "./data.js";
 import { escapeHtml, markdownNaarHtml } from "./tekst.js";
 import { vergelijkHtml } from "./vergelijk.js";
@@ -12,8 +12,20 @@ import { beeldenTerugval, kopZoekbalk, toonFout, toonRedacteurKeuze, werkTellerB
 const params = new URLSearchParams(location.search);
 const hoofdEl = document.getElementById("voorstellen");
 
+// Namen van gemeentes en titels van landelijke hoofdstukken, om ID's in gewone woorden te tonen.
+let organisatieNamen = new Map();
+let titels = new Map();
+const namenGeladen = Promise.all([
+  haalOrganisaties().then((l) => { organisatieNamen = new Map(l.map((o) => [o.id, o.name])); }).catch(() => {}),
+  landelijkeTitels().then((m) => { titels = m; }),
+]);
+const isLokaalVoorstel = (v) => Boolean(v.organisatie_id && v.organisatie_id !== "landelijk");
+
 function onderwerp(v) {
-  if (v.soort === "nieuw_hoofdstuk") return `Nieuw hoofdstuk: ${v.hoofdstuk_titel || v.titel}`;
+  if (v.soort === "nieuw_hoofdstuk") {
+    const lokaal = isLokaalVoorstel(v) ? ` voor ${organisatieNamen.get(v.organisatie_id) || v.organisatie_id}` : "";
+    return `Nieuw hoofdstuk${lokaal}: ${v.hoofdstuk_titel || v.titel}`;
+  }
   if (v.soort.startsWith("bijlage_")) return `${v.hoofdstuk_id} · ${v.bijlage_id || "nieuwe bijlage"} · ${v.titel || ""}`;
   const plek = v.soort === "toevoegen" ? `na ${v.na_paragraaf_id}` : v.paragraaf_id;
   return `${v.hoofdstuk_id} · ${plek} · ${v.titel || ""}`;
@@ -37,6 +49,7 @@ function groepHtml(titel, lijst, leeg) {
 }
 
 async function toonOverzicht() {
+  await namenGeladen;
   const afgerond = params.get("groep") === "afgerond";
   const ik = gekozenRedacteur();
   const { voorstellen } = await haalVoorstellen(afgerond ? "afgerond" : "open", params.get("hoofdstuk") || "");
@@ -118,10 +131,13 @@ function vergelijkingHtml(v) {
   }
   if (v.soort === "nieuw_hoofdstuk") {
     return `<dl class="vs-velden">
+        ${isLokaalVoorstel(v) ? `<dt>Geldt voor</dt><dd>Alleen ${escapeHtml(organisatieNamen.get(v.organisatie_id) || v.organisatie_id)}</dd>
+        <dt>Hoort bij</dt><dd>${escapeHtml(onderwerpenTekst(v.bij_hoofdstukken, titels)) || "–"}</dd>` : `<dt>Geldt voor</dt><dd>Alle clubs (landelijk)</dd>`}
         <dt>Titel</dt><dd>${escapeHtml(v.hoofdstuk_titel || "")}</dd>
         <dt>Korte omschrijving</dt><dd>${escapeHtml(v.hoofdstuk_omschrijving || "")}</dd>
       </dl>
-      <h3>Inleiding</h3><div class="md vv-weergave">${markdownNaarHtml(v.nieuw_tekst || "")}</div>`;
+      <p class="hulp">Elke tussenkop wordt na goedkeuring een eigen vraag in het hoofdstuk.</p>
+      <div class="md vv-weergave">${markdownNaarHtml(v.nieuw_tekst || "")}</div>`;
   }
   if (v.soort === "verwijderen") {
     return `<p>Deze paragraaf verdwijnt uit het hoofdstuk:</p><pre class="vergelijking"><del>${escapeHtml(v.basis_tekst || "")}</del></pre>`;
@@ -200,6 +216,7 @@ const BEVESTIGING = {
 };
 
 async function toonVoorstel(id) {
+  await namenGeladen;
   const { voorstel: v, checklist } = await haalVoorstel(id);
   const ik = gekozenRedacteur();
   const klaar = BEVESTIGING[params.get("klaar")];

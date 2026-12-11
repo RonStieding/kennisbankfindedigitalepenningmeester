@@ -3,12 +3,9 @@
 // hoofdstuk is de meest recent vastgelegde goedgekeurde versie.
 
 import { openTellingen } from "./voorstellen.mjs";
+import { LANDELIJK, bijLijst, bijVersies, geldigHoofdstukId } from "./ids.mjs";
 
-const ID_PATROON = /^H\d{2}$/;
-
-export function geldigHoofdstukId(id) {
-  return typeof id === "string" && ID_PATROON.test(id);
-}
+export { geldigHoofdstukId };
 
 function versieUit(r) {
   return {
@@ -43,13 +40,15 @@ function paragraafUit(p) {
   };
 }
 
-// Actuele goedgekeurde versie per hoofdstuk (alle hoofdstukken, of één).
-async function actueleVersies(sql, hoofdstukId = null) {
+// Actuele goedgekeurde versie per hoofdstuk: één hoofdstuk, of alle hoofdstukken die een organisatie ziet
+// (de landelijke hoofdstukken plus, bij een lokale organisatie, haar eigen hoofdstukken). '*' = alles.
+async function actueleVersies(sql, hoofdstukId = null, organisatie = LANDELIJK) {
   const rijen = hoofdstukId
     ? await sql`
-        SELECT v.id, v.hoofdstuk_id, h.nummer, v.versie, v.status, v.titel, v.omschrijving, v.kop_origineel,
+        SELECT v.id, v.hoofdstuk_id, h.nummer, h.organisatie_id, v.versie, v.status, v.titel, v.omschrijving, v.kop_origineel,
                CAST(v.versiedatum AS TEXT) AS versiedatum, v.auteur, v.goedgekeurd_door,
-               CAST(v.goedgekeurd_op AS TEXT) AS goedgekeurd_op, v.basisversie, v.toelichting, v.voorstel_id
+               CAST(v.goedgekeurd_op AS TEXT) AS goedgekeurd_op, v.basisversie, v.toelichting, v.voorstel_id,
+               v.bij_hoofdstukken, v.bij_basisversies
         FROM hoofdstuk_versie v
         JOIN hoofdstuk h ON h.id = v.hoofdstuk_id
         WHERE v.hoofdstuk_id = ${hoofdstukId}
@@ -57,20 +56,22 @@ async function actueleVersies(sql, hoofdstukId = null) {
           AND v.id = (SELECT MAX(v2.id) FROM hoofdstuk_versie v2
                       WHERE v2.hoofdstuk_id = v.hoofdstuk_id AND v2.status = 'goedgekeurd')`
     : await sql`
-        SELECT v.id, v.hoofdstuk_id, h.nummer, v.versie, v.status, v.titel, v.omschrijving, v.kop_origineel,
+        SELECT v.id, v.hoofdstuk_id, h.nummer, h.organisatie_id, v.versie, v.status, v.titel, v.omschrijving, v.kop_origineel,
                CAST(v.versiedatum AS TEXT) AS versiedatum, v.auteur, v.goedgekeurd_door,
-               CAST(v.goedgekeurd_op AS TEXT) AS goedgekeurd_op, v.basisversie, v.toelichting, v.voorstel_id
+               CAST(v.goedgekeurd_op AS TEXT) AS goedgekeurd_op, v.basisversie, v.toelichting, v.voorstel_id,
+               v.bij_hoofdstukken, v.bij_basisversies
         FROM hoofdstuk_versie v
         JOIN hoofdstuk h ON h.id = v.hoofdstuk_id
         WHERE v.status = 'goedgekeurd'
+          AND (${organisatie} = '*' OR h.organisatie_id = ${LANDELIJK} OR h.organisatie_id = ${organisatie})
           AND v.id = (SELECT MAX(v2.id) FROM hoofdstuk_versie v2
                       WHERE v2.hoofdstuk_id = v.hoofdstuk_id AND v2.status = 'goedgekeurd')
-        ORDER BY h.nummer`;
+        ORDER BY (h.organisatie_id <> ${LANDELIJK}), h.organisatie_id, h.nummer`;
   return rijen;
 }
 
-// Paragrafen van de actuele goedgekeurde versie(s): van één versie, of van alle hoofdstukken.
-async function paragrafenVan(sql, versieId = null) {
+// Paragrafen van de actuele goedgekeurde versie(s): van één versie, of van alle hoofdstukken van een organisatie.
+async function paragrafenVan(sql, versieId = null, organisatie = LANDELIJK) {
   if (versieId !== null) {
     return sql`
       SELECT p.hoofdstuk_versie_id, p.paragraaf_id, p.volgorde, p.soort, p.nummer, p.titel, p.kop_origineel,
@@ -85,7 +86,9 @@ async function paragrafenVan(sql, versieId = null) {
            p.tekst, p.bronnen, CAST(p.reviewdatum AS TEXT) AS reviewdatum, p.reviewtermijn_maanden, p.controlegetal
     FROM paragraaf p
     JOIN hoofdstuk_versie v ON v.id = p.hoofdstuk_versie_id
+    JOIN hoofdstuk h ON h.id = v.hoofdstuk_id
     WHERE v.status = 'goedgekeurd'
+      AND (${organisatie} = '*' OR h.organisatie_id = ${LANDELIJK} OR h.organisatie_id = ${organisatie})
       AND v.id = (SELECT MAX(v2.id) FROM hoofdstuk_versie v2
                   WHERE v2.hoofdstuk_id = v.hoofdstuk_id AND v2.status = 'goedgekeurd')
     ORDER BY v.hoofdstuk_id, p.volgorde`;
@@ -110,17 +113,29 @@ function bijlageUit(b, tellingen) {
   };
 }
 
-async function bijlagenVan(sql, hoofdstukId = null) {
+async function bijlagenVan(sql, hoofdstukId = null, organisatie = LANDELIJK) {
   return hoofdstukId
     ? sql`SELECT bijlage_id, hoofdstuk_id, soort, titel, omschrijving, CAST(datum AS TEXT) AS datum, url, bestand_sleutel,
                  bestandsnaam, bestand_grootte, goedgekeurd_door, CAST(goedgekeurd_op AS TEXT) AS goedgekeurd_op
           FROM bijlage WHERE status = 'actief' AND hoofdstuk_id = ${hoofdstukId} ORDER BY bijlage_id`
-    : sql`SELECT bijlage_id, hoofdstuk_id, soort, titel, omschrijving, CAST(datum AS TEXT) AS datum, url, bestand_sleutel,
-                 bestandsnaam, bestand_grootte, goedgekeurd_door, CAST(goedgekeurd_op AS TEXT) AS goedgekeurd_op
-          FROM bijlage WHERE status = 'actief' ORDER BY bijlage_id`;
+    : sql`SELECT b.bijlage_id, b.hoofdstuk_id, b.soort, b.titel, b.omschrijving, CAST(b.datum AS TEXT) AS datum, b.url,
+                 b.bestand_sleutel, b.bestandsnaam, b.bestand_grootte, b.goedgekeurd_door,
+                 CAST(b.goedgekeurd_op AS TEXT) AS goedgekeurd_op
+          FROM bijlage b JOIN hoofdstuk h ON h.id = b.hoofdstuk_id
+          WHERE b.status = 'actief' AND (${organisatie} = '*' OR h.organisatie_id = ${LANDELIJK} OR h.organisatie_id = ${organisatie})
+          ORDER BY b.bijlage_id`;
 }
 
-function samenstellen(versies, paragrafen, tellingen = [], bijlagen = []) {
+// Koppeling van een (lokaal) hoofdstuk aan landelijke hoofdstukken, en welke daarvan sinds de laatste
+// goedkeuring een nieuwe landelijke versie hebben gekregen. 'basis' = Map landelijk hoofdstuk-ID → actuele versie-ID.
+function koppeling(v, basis) {
+  const bij = bijLijst(v.bij_hoofdstukken);
+  const toen = bijVersies(v.bij_basisversies);
+  const gewijzigd = bij.filter((id) => basis.has(id) && Number(toen[id]) !== Number(basis.get(id)));
+  return { extends: bij, base_changed: gewijzigd };
+}
+
+function samenstellen(versies, paragrafen, tellingen = [], bijlagen = [], basis = new Map()) {
   const perVersie = new Map();
   for (const p of paragrafen) {
     if (!perVersie.has(p.hoofdstuk_versie_id)) perVersie.set(p.hoofdstuk_versie_id, []);
@@ -139,6 +154,8 @@ function samenstellen(versies, paragrafen, tellingen = [], bijlagen = []) {
         title: v.titel,
         description: v.omschrijving,
         heading_original: v.kop_origineel,
+        organisation: v.organisatie_id || LANDELIJK,
+        ...koppeling(v, basis),
       },
       version: versieUit(v),
       sections: secties,
@@ -149,18 +166,41 @@ function samenstellen(versies, paragrafen, tellingen = [], bijlagen = []) {
   });
 }
 
-export async function alleHoofdstukken(sql) {
-  const versies = await actueleVersies(sql);
-  const paragrafen = await paragrafenVan(sql);
-  return samenstellen(versies, paragrafen, await openTellingen(sql), await bijlagenVan(sql));
+// Landelijke hoofdstuk-ID's met hun actuele goedgekeurde versie-ID.
+async function landelijkeVersies(sql) {
+  const rijen = await sql`
+    SELECT v.hoofdstuk_id, MAX(v.id) AS id FROM hoofdstuk_versie v JOIN hoofdstuk h ON h.id = v.hoofdstuk_id
+    WHERE v.status = 'goedgekeurd' AND h.organisatie_id = ${LANDELIJK}
+    GROUP BY v.hoofdstuk_id`;
+  return new Map(rijen.map((r) => [r.hoofdstuk_id, Number(r.id)]));
+}
+
+export async function alleHoofdstukken(sql, organisatie = LANDELIJK) {
+  const versies = await actueleVersies(sql, null, organisatie);
+  const paragrafen = await paragrafenVan(sql, null, organisatie);
+  return samenstellen(versies, paragrafen, await openTellingen(sql), await bijlagenVan(sql, null, organisatie),
+    await landelijkeVersies(sql));
 }
 
 export async function eenHoofdstuk(sql, id) {
   const versies = await actueleVersies(sql, id);
   if (!versies.length) return null;
   const paragrafen = await paragrafenVan(sql, versies[0].id);
-  const [hoofdstuk] = samenstellen(versies, paragrafen, await openTellingen(sql), await bijlagenVan(sql, id));
+  const [hoofdstuk] = samenstellen(versies, paragrafen, await openTellingen(sql), await bijlagenVan(sql, id),
+    await landelijkeVersies(sql));
   if (!hoofdstuk) return null;
+  // Bij een landelijk hoofdstuk: de goedgekeurde lokale hoofdstukken die er een aanvulling op zijn.
+  if (hoofdstuk.chapter.organisation === LANDELIJK) {
+    const lokaal = await sql`
+      SELECT v.hoofdstuk_id, v.titel, v.bij_hoofdstukken, h.organisatie_id, o.naam AS organisatie_naam
+      FROM hoofdstuk_versie v JOIN hoofdstuk h ON h.id = v.hoofdstuk_id JOIN organisatie o ON o.id = h.organisatie_id
+      WHERE v.status = 'goedgekeurd' AND h.organisatie_id <> ${LANDELIJK}
+        AND v.id = (SELECT MAX(v2.id) FROM hoofdstuk_versie v2 WHERE v2.hoofdstuk_id = v.hoofdstuk_id AND v2.status = 'goedgekeurd')
+      ORDER BY h.organisatie_id, h.nummer`;
+    hoofdstuk.local_additions = lokaal.filter((r) => bijLijst(r.bij_hoofdstukken).includes(id)).map((r) => ({
+      id: r.hoofdstuk_id, title: r.titel, organisation: r.organisatie_id, organisation_name: r.organisatie_naam,
+    }));
+  }
   // Versiegeschiedenis: alle afgeronde versies (goedgekeurd of afgewezen), nieuwste eerst.
   const geschiedenis = await sql`
     SELECT id, versie, status, CAST(versiedatum AS TEXT) AS versiedatum, auteur, goedgekeurd_door,
@@ -187,9 +227,10 @@ export async function versieVanHoofdstuk(sql, id, versieId) {
 // worden hier bewust niet opgevraagd. Peildatum = datum waarop de hoofdstukversie is goedgekeurd.
 
 export async function goedgekeurdeKennisbank(sql) {
-  const versies = await actueleVersies(sql);
-  const paragrafen = await paragrafenVan(sql);
-  const bijlagen = await bijlagenVan(sql);
+  // De index en llms-bestanden tonen alleen de landelijke kennisbank.
+  const versies = await actueleVersies(sql, null, LANDELIJK);
+  const paragrafen = await paragrafenVan(sql, null, LANDELIJK);
+  const bijlagen = await bijlagenVan(sql, null, LANDELIJK);
   return versies.map((v) => {
     const versie = versieUit(v);
     return {

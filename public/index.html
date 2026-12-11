@@ -24,7 +24,7 @@
       </form>
       <ul class="menu">
         <li><a href="/index-kennisbank">Index</a></li>
-        <li><a href="/voorstellen.html">Openstaande voorstellen <span class="teller" data-teller-voorstellen>0</span></a></li>
+        <li><a href="/voorstellen.html">Voorstellen <span class="teller" data-teller-voorstellen>0</span></a></li>
         <li><span class="uit" title="Volgt in bouwstap 4">Testset</span></li>
         <li><span class="uit" title="Volgt in bouwstap 5">Export</span></li>
         <li class="gebruiker" id="gebruiker" aria-live="polite"></li>
@@ -77,9 +77,14 @@
       </section>
 
       <section class="hoofdstukken wrap" aria-labelledby="hs-kop">
-        <h2 id="hs-kop">Hoofdstukken</h2>
+        <div class="kop-rij">
+          <h2 id="hs-kop">Hoofdstukken</h2>
+          <a class="naar-gemeentes" id="naar-gemeentes" href="#gemeentes" hidden>Gemeentes ↓</a>
+        </div>
         <div class="tegels" id="tegels"><p class="hulp">Hoofdstukken laden…</p></div>
       </section>
+
+      <section class="gemeentes wrap" id="gemeentes" aria-labelledby="gemeentes-kop"></section>
     </div>
 
     <section class="resultaten" id="resultaten" hidden aria-live="polite"></section>

@@ -43,6 +43,13 @@ export function markdownNaarHtml(bron) {
       continue;
     }
 
+    // Kopje (bij een voorstel voor een nieuw hoofdstuk wordt elk kopje een eigen paragraaf).
+    if (/^#{2,3}\s+\S/.test(r)) {
+      uit.push(`<h3>${inline(r.replace(/^#{2,3}\s+/, ""))}</h3>`);
+      i++;
+      continue;
+    }
+
     if (r.startsWith("- ")) {
       const items = [];
       while (i < regels.length) {

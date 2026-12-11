@@ -1,11 +1,12 @@
-import { agentAntwoord, controleerAgentToegang } from "./agent-access.mjs";
+import { agentAntwoord, agentPad, controleerAgentToegang } from "./agent-access.mjs";
 
 export function maakAgentHandler({ getToken, getSnapshot, logError = console.error }) {
   return async (request) => {
     const denied = await controleerAgentToegang(request, getToken());
     if (denied) return denied;
     const url = new URL(request.url);
-    const isExport = url.pathname === "/api/agent/export";
+    const pad = agentPad(url.pathname);
+    const isExport = pad.soort === "export";
     const expected = url.searchParams.get("snapshot_id");
     if ([...url.searchParams.keys()].some((key) => key !== "snapshot_id") ||
         url.searchParams.getAll("snapshot_id").length > 1 ||
@@ -13,7 +14,10 @@ export function maakAgentHandler({ getToken, getSnapshot, logError = console.err
       return agentAntwoord({ error: "invalid_query" }, 400);
     }
     try {
-      const { manifest, exported } = await getSnapshot();
+      // Landelijk: getSnapshot() zonder argument, precies zoals voorheen. Per organisatie: getSnapshot("rotterdam").
+      const snapshot = pad.organisatie ? await getSnapshot(pad.organisatie) : await getSnapshot();
+      if (!snapshot) return agentAntwoord({ error: "not_found" }, 404);
+      const { manifest, exported } = snapshot;
       if (expected && expected !== manifest.snapshot_id) {
         return agentAntwoord({ error: "snapshot_changed", snapshot_id: manifest.snapshot_id }, 409);
       }
@@ -23,7 +27,7 @@ export function maakAgentHandler({ getToken, getSnapshot, logError = console.err
       if (new TextEncoder().encode(body).length > 5 * 1024 * 1024) {
         return agentAntwoord({ error: "export_too_large" }, 503);
       }
-      const kern = `${isExport ? "export" : "manifest"}-v1-${data.snapshot_id}`;
+      const kern = `${isExport ? "export" : "manifest"}-v${data.schema_version}-${data.snapshot_id}`;
       const etag = `"${kern}"`;
       const condition = request.headers.get("if-none-match") || "";
       // Netlify's CDN plakt bij compressie een achtervoegsel aan de ETag (bijvoorbeeld "...-df").

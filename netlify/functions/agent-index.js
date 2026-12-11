@@ -16,7 +16,7 @@ import { behandel, sql } from "../lib/server.mjs";
 import { goedgekeurdeKennisbank, hoofdstukVanParagraaf } from "../lib/kennisbank.mjs";
 import { vandaagNL } from "../lib/datum.mjs";
 
-const PARAGRAAF_ID = /^H\d{2}-P\d{2,}$/;
+import { PARAGRAAF_ID } from "../lib/ids.mjs";
 
 export default behandel(async (req, context) => {
   const url = new URL(req.url);

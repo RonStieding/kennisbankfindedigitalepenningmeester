@@ -1,4 +1,7 @@
-import { haalHoofdstuk, haalVersie, isVerlopen, datumNL, tweeCijfers, grootteTekst, BIJLAGE_NAAM } from "./data.js";
+import {
+  haalHoofdstuk, haalVersie, haalOrganisaties, isVerlopen, datumNL, hoofdstukNummer, grootteTekst, BIJLAGE_NAAM,
+  tweeCijfers, isLokaal, landelijkeTitels,
+} from "./data.js";
 import { markdownNaarHtml, zoektermen, markeer, verwijderMarkering, escapeHtml } from "./tekst.js";
 import { beeldenTerugval, kopZoekbalk, toonFout, toonRedacteurKeuze, werkTellerBij } from "./algemeen.js";
 import { openVoorstelFormulier } from "./voorstelformulier.js";
@@ -20,6 +23,9 @@ function sectieKop(s) {
   const nr = s.number ? `<span class="nr num">${escapeHtml(s.number)}</span>` : "";
   return `<h2>${nr}<span>${escapeHtml(s.title)}</span></h2>`;
 }
+
+// Gemeentes (lokale organisaties), voor het blok "Extra per gemeente" en de knop "Aanvulling toevoegen".
+let gemeentes = [];
 
 function sectieHtml(s) {
   const verlopen = isVerlopen(s.review?.date);
@@ -88,18 +94,60 @@ function geschiedenisHtml(versies) {
   }).join("");
 }
 
+let organisatieNamen = new Map();
+let titels = new Map(); // landelijk hoofdstuk-ID → titel
+
+const hoofdstukLink = (x) => `<a href="/hoofdstuk.html?h=${encodeURIComponent(x)}">${escapeHtml(titels.get(x) ? `${x} – ${titels.get(x)}` : x)}</a>`;
+const linkLijst = (ids) => {
+  const links = ids.map(hoofdstukLink);
+  return links.join(" · ");
+};
+
+// Tekst van één gemeente: voor wie het geldt, bij welke landelijke hoofdstukken het hoort, en of er iets na te kijken is.
+function lokaalHtml(c) {
+  if (!isLokaal(c)) return "";
+  const naam = organisatieNamen.get(c.organisation) || c.organisation;
+  const bij = c.extends || [];
+  const gewijzigd = c.base_changed || [];
+  return `<div class="lokaal-melding">
+      <p><strong>Alleen voor ${escapeHtml(naam)}.</strong>
+        ${bij.length ? `Hoort bij de landelijke hoofdstukken: ${linkLijst(bij)}.` : ""}</p>
+      ${gewijzigd.length ? `<p class="melding let-op"><strong>Nakijken:</strong> de landelijke tekst ${linkLijst(gewijzigd)}
+        is aangepast nadat deze tekst is goedgekeurd. Kijk of deze tekst er nog bij past. Na een goedgekeurde wijziging verdwijnt deze melding.</p>` : ""}
+    </div>`;
+}
+
+// Landelijk hoofdstuk: teksten van gemeentes die Fin hierbij noemt.
+// Op een landelijk hoofdstuk: de teksten van gemeentes die Fin hierbij noemt, en een aanvulling toevoegen.
+function aanvullingenHtml(h) {
+  if (isLokaal(h.chapter) || !gemeentes.length) return "";
+  const lijst = h.local_additions || [];
+  return `<section class="blok" aria-labelledby="aanvullingen-kop">
+      <h2 id="aanvullingen-kop">Extra per gemeente</h2>
+      <p class="hulp">${lijst.length ? "Fin noemt deze teksten ook, maar alleen voor die gemeente." : "Nog geen teksten van gemeentes bij dit hoofdstuk."}</p>
+      ${lijst.length ? `<ul class="aanvullingen">${lijst.map((a) => `<li><span class="hulp">${escapeHtml(a.organisation_name)}</span>
+        <a href="/hoofdstuk.html?h=${encodeURIComponent(a.id)}">${escapeHtml(a.title)}</a></li>`).join("")}</ul>` : ""}
+      <button type="button" class="knop tweede klein geen-print" id="aanvulling-gemeente">+ Aanvulling voor een gemeente</button>
+    </section>`;
+}
+
 function render(h) {
   const c = h.chapter, v = h.version;
-  document.title = `${tweeCijfers(c.number)} ${c.title} – Kennisbank Fin`;
+  const nummer = hoofdstukNummer(c);
+  const lokaal = isLokaal(c);
+  const orgNaam = lokaal ? (organisatieNamen.get(c.organisation) || c.organisation) : "";
+  document.title = `${nummer} ${c.title} – Kennisbank Fin`;
   const exportDatum = datumNL(new Date().toISOString().slice(0, 10));
 
   hoofdEl.innerHTML = `
     <div class="print-kop"><span>FinSport</span><span>Kennisbank Fin</span></div>
     <div class="wrap">
-      <nav class="kruimel" aria-label="Kruimelpad"><a href="/">Start</a> / Hoofdstuk ${tweeCijfers(c.number)}</nav>
+      <nav class="kruimel" aria-label="Kruimelpad"><a href="/${lokaal ? `?organisatie=${encodeURIComponent(c.organisation)}` : ""}">Start</a>${lokaal ? ` / ${escapeHtml(orgNaam)}` : ""} / Hoofdstuk ${tweeCijfers(c.number)}</nav>
+      ${lokaalHtml(c)}
       <header class="hs-kop">
+        ${lokaal ? `<span class="label">${escapeHtml(orgNaam)}</span>` : ""}
         <div class="nr" aria-hidden="true">${tweeCijfers(c.number)}</div>
-        <h1><span class="sr-only">Hoofdstuk ${c.number}: </span>${escapeHtml(c.title)}</h1>
+        <h1><span class="sr-only">Hoofdstuk ${escapeHtml(nummer)}: </span>${escapeHtml(c.title)}</h1>
         <div class="versie">
           <span><strong>Versie</strong> <span class="num">${escapeHtml(v.number)}</span></span>
           <span><strong>Datum</strong> <span class="num">${datumNL(v.date)}</span></span>
@@ -133,10 +181,11 @@ function render(h) {
             <ol>${h.sections.map((s) => `<li><a href="#${s.id}">${escapeHtml((s.number ? s.number + " " : "") + s.title)}</a></li>`).join("")}</ol>
           </details>
           <div id="paragrafen">${h.sections.map(sectieHtml).join("")}</div>
-          <div class="print-voet">Hoofdstuk ${c.number} — ${escapeHtml(c.title)} · versie ${escapeHtml(v.number)} (${datumNL(v.date)}) · geëxporteerd op ${exportDatum}</div>
+          <div class="print-voet">Hoofdstuk ${escapeHtml(nummer)} — ${escapeHtml(c.title)} · versie ${escapeHtml(v.number)} (${datumNL(v.date)}) · geëxporteerd op ${exportDatum}</div>
         </div>
 
         <aside class="zijkolom">
+          ${aanvullingenHtml(h)}
           <section class="blok" aria-labelledby="bijlagen-kop">
             <h2 id="bijlagen-kop">Bijlagen</h2>
             ${bijlagenHtml(h.attachments || [])}
@@ -154,6 +203,7 @@ function render(h) {
   koppelInhoudActief();
   koppelVoorstellen(h);
   koppelBijlagen(h);
+  koppelAanvulling(h);
   koppelVergelijken(h);
   document.getElementById("pdf").addEventListener("click", () => window.print());
   document.getElementById("word").addEventListener("click", () => exporteerWord(h));
@@ -217,6 +267,15 @@ function koppelInhoudActief() {
     }
   }, { rootMargin: "0px 0px -70% 0px" });
   document.querySelectorAll(".paragraaf").forEach((s) => obs.observe(s));
+}
+
+function koppelAanvulling(h) {
+  document.getElementById("aanvulling-gemeente")?.addEventListener("click", async () => {
+    // Nieuwe tekst voor een gemeente, met dit landelijke hoofdstuk al aangevinkt. De gemeente kies je in het formulier.
+    const uit = await openVoorstelFormulier({ soort: "nieuw_hoofdstuk", hoofdstuk: h.chapter, alleenGemeentes: true,
+      voorinvullen: { organisatie_id: gemeentes[0].id, bij_hoofdstukken: [h.chapter.id] } });
+    if (uit) location.href = `/voorstellen.html?id=${uit.id}&klaar=${uit.ingediend ? "ingediend" : "concept"}`;
+  });
 }
 
 function koppelVoorstellen(h) {
@@ -315,11 +374,11 @@ function exporteerWord(h) {
       .voet{font-size:9pt;color:#666;border-top:1px solid #ccc;margin-top:24pt;padding-top:4pt}
     </style></head><body>
     <table class="balk-tabel" style="border:0"><tr><td class="balk" style="border:0">FinSport</td><td class="balk" style="border:0;text-align:right">Kennisbank Fin</td></tr></table>
-    <h1><span class="rood">${tweeCijfers(c.number)}</span> ${escapeHtml(c.title)}</h1>
+    <h1><span class="rood">${escapeHtml(hoofdstukNummer(c))}</span> ${escapeHtml(c.title)}</h1>
     <p>Versie ${escapeHtml(v.number)} (goedgekeurd, ${datumNL(v.date)}) · exportdatum ${datumNL(vandaag)}</p>
     ${secties}
     ${h.attachments?.length ? `<h2>Bijlagen</h2><ul>${h.attachments.map((a) => `<li><strong>${escapeHtml(a.title)}</strong> (${escapeHtml(BIJLAGE_NAAM[a.type] || a.type)}, ${datumNL(a.date)}) – ${escapeHtml(a.description || "")}${a.external ? ` – ${escapeHtml(a.url)}` : ` – bestand: ${escapeHtml(a.file_name || "")}`}</li>`).join("")}</ul>` : ""}
-    <p class="voet">Hoofdstuk ${c.number} — ${escapeHtml(c.title)} · versie ${escapeHtml(v.number)} · exportdatum ${datumNL(vandaag)}</p>
+    <p class="voet">Hoofdstuk ${escapeHtml(hoofdstukNummer(c))} — ${escapeHtml(c.title)} · versie ${escapeHtml(v.number)} · exportdatum ${datumNL(vandaag)}</p>
     </body></html>`;
   const blob = new Blob(["\ufeff", html], { type: "application/msword" });
   const a = document.createElement("a");
@@ -334,6 +393,11 @@ beeldenTerugval();
 kopZoekbalk(null);
 toonRedacteurKeuze();
 werkTellerBij();
-haalHoofdstuk(id)
-  .then(({ hoofdstuk }) => render(hoofdstuk))
+Promise.all([haalHoofdstuk(id), haalOrganisaties().catch(() => []), landelijkeTitels()])
+  .then(([{ hoofdstuk }, organisaties, landelijk]) => {
+    organisatieNamen = new Map(organisaties.map((o) => [o.id, o.name]));
+    gemeentes = organisaties.filter((o) => o.kind !== "landelijk");
+    titels = landelijk;
+    render(hoofdstuk);
+  })
   .catch((e) => toonFout(hoofdEl, `Dit hoofdstuk kon niet worden geladen. ${e.message}`));

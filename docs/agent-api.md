@@ -115,3 +115,27 @@ Een Netlify-platformblokkade kan een ander antwoord opleveren voordat deze code 
 Deze branch bouwt voort op `feature/agent-index` (PR 2). Review de gezamenlijke wijziging ten opzichte van `main`, of merge eerst de index-PR en review daarna de aanvullende agent-API. Samenvoegen kan volgens de bestaande projectinrichting een Netlify-deploy starten; controleer daarvoor de daadwerkelijke hostinginstellingen. Er zijn geen nieuwe databasekolommen of gewijzigde migraties.
 
 Het inrichten van de wekelijkse taak, Fin-hoofdstukken en classifier in Smooth-chat-scroll volgt in een aparte opdracht.
+
+## Contract versie 2: kennisbank per organisatie
+
+Naast de landelijke kennisbank kan elke gemeente of opdrachtgever een eigen laag hebben (bijvoorbeeld Rotterdam). De landelijke routes hierboven blijven precies gelijk: zelfde inhoud, zelfde `snapshot_id`, zelfde contract 1. Lokale hoofdstukken komen daar nooit in.
+
+Per organisatie zijn er twee extra routes, met hetzelfde `KNOWLEDGE_SYNC_TOKEN` en hetzelfde leesprotocol:
+
+- `/api/agent/kb/<organisatie>/manifest`
+- `/api/agent/kb/<organisatie>/export?snapshot_id=…`
+
+`<organisatie>` is het kenmerk uit de kennisbank, bijvoorbeeld `rotterdam`. Een onbekende organisatie geeft 404. De ETag is `"manifest-v2-<snapshot_id>"` (en `export-v2-…`).
+
+Verschillen met contract 1:
+
+| Veld | Contract 2 |
+|---|---|
+| `schema_version` | `2` |
+| `source_id` | `fin-kennisbank:<organisatie>` |
+| `organisation` | `{ id, name }`, bijvoorbeeld `{ "id": "rotterdam", "name": "Gemeente Rotterdam" }` |
+| `chapters` | eerst alle landelijke hoofdstukken, daarna de eigen hoofdstukken van de organisatie |
+| `chapters[].scope` | `landelijk` of het kenmerk van de organisatie |
+| `chapters[].extends` | bij een lokaal hoofdstuk: de landelijke hoofdstukken waar het een aanvulling op is, bijvoorbeeld `["H05","H08"]`; bij een landelijk hoofdstuk `[]` |
+
+Lokale ID's hebben het voorvoegsel van de organisatie: `RTM-H01`, `RTM-H01-P02`, `RTM-H01-B01`. Publieke bijlagen werken hetzelfde: `/api/publiek/bijlage/RTM-H01-B01`. `scope` en `extends` tellen mee in de `content_hash` van het hoofdstuk.

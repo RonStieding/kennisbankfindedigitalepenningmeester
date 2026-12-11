@@ -52,6 +52,16 @@ Wat nog volgt:
 | 4 | Testset |
 | 5 | Volledige export (hele kennisbank PDF/Word, Markdown/JSON voor de beheerpartij, back-up) |
 
+## Kennisbank per gemeente of opdrachtgever
+
+Naast de landelijke kennisbank kan elke gemeente of andere opdrachtgever een eigen laag krijgen.
+- **Organisatie kiezen of aanmaken** op de startpagina, bij *Kennisbank voor*. Een organisatie krijgt een naam en een afkorting van 2 tot 5 hoofdletters (bijvoorbeeld RTM). Die afkorting staat voor alle ID's van die organisatie: RTM-H01, RTM-H01-P02, RTM-H01-B01.
+- **Lokale hoofdstukken** maak je met *Hoofdstuk toevoegen* terwijl de organisatie is gekozen. Je kiest bij welk landelijk hoofdstuk de tekst hoort; Fin geeft de lokale tekst dan als aanvulling bij dat hoofdstuk. Kopjes met `## ` worden bij goedkeuring aparte paragrafen.
+- **Zelfde regels**: lokale hoofdstukken gaan via voorstellen, het vier-ogenprincipe, versies en het logboek, precies als landelijke.
+- **Melding bij gewijzigde landelijke tekst**: krijgt een landelijk hoofdstuk een nieuwe versie, dan toont het lokale hoofdstuk dat het opnieuw bekeken moet worden. Een goedgekeurde wijziging aan het lokale hoofdstuk zet de melding uit.
+- **Fin per gemeente** haalt landelijk + lokaal op via `/api/agent/kb/<organisatie>/…` (zie [Agent API](docs/agent-api.md#contract-versie-2-kennisbank-per-organisatie)). De landelijke routes en de algemene Fin blijven ongewijzigd.
+- **Rotterdam**: de migratie `20261122120100_rotterdam` maakt de organisatie Gemeente Rotterdam aan en zet de drie Rotterdamse teksten die tot nu toe in de Rotterdam-Fin zelf stonden als voorstel klaar. Ze staan pas in de kennisbank na goedkeuring.
+
 ## Mappen
 
 ```
