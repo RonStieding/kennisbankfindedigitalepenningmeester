@@ -10,6 +10,7 @@ import { openBijlageFormulier, bijlageSamenvatting } from "./bijlageformulier.js
 import { beeldenTerugval, kopZoekbalk, toonFout, toonRedacteurKeuze, werkTellerBij } from "./algemeen.js";
 
 const params = new URLSearchParams(location.search);
+let voorstelChecklist = [];
 const hoofdEl = document.getElementById("voorstellen");
 
 // Namen van gemeentes en titels van landelijke hoofdstukken, om ID's in gewone woorden te tonen.
@@ -36,6 +37,7 @@ function rijHtml(v) {
     <span class="vs-nr num">#${v.id}</span>
     <span class="vs-hoofd">
       <strong>${escapeHtml(onderwerp(v))}</strong>
+      ${isLokaalVoorstel(v) ? `<span class="vs-org">${escapeHtml(organisatieNamen.get(v.organisatie_id) || v.organisatie_id)}</span>` : ""}
       <span class="hulp">${escapeHtml(SOORT_NAAM[v.soort])} · ${escapeHtml(v.auteur)} · ${datumTijdNL(v.ingediend_op || v.aangemaakt_op)}</span>
       <span>${escapeHtml(v.wat)}</span>
     </span>
@@ -52,7 +54,10 @@ async function toonOverzicht() {
   await namenGeladen;
   const afgerond = params.get("groep") === "afgerond";
   const ik = gekozenRedacteur();
-  const { voorstellen } = await haalVoorstellen(afgerond ? "afgerond" : "open", params.get("hoofdstuk") || "");
+  const orgFilter = params.get("organisatie");
+  const alle = (await haalVoorstellen(afgerond ? "afgerond" : "open", params.get("hoofdstuk") || "")).voorstellen;
+  // Vanaf een gemeente (?organisatie=utrecht) zie je alleen de voorstellen van die gemeente.
+  const voorstellen = orgFilter ? alle.filter((v) => (v.organisatie_id || "landelijk") === orgFilter) : alle;
 
   let inhoud;
   if (afgerond) {
@@ -88,6 +93,7 @@ async function toonOverzicht() {
           <a href="/voorstellen.html?groep=afgerond" ${afgerond ? 'aria-current="page"' : ""}>Afgerond</a>
         </div>
       </div>
+      ${orgFilter ? `<p class="hulp">Alleen voorstellen voor ${escapeHtml(orgFilter === "landelijk" ? "de landelijke kennisbank" : (organisatieNamen.get(orgFilter) || orgFilter))}. <a href="/voorstellen.html${afgerond ? "?groep=afgerond" : ""}">Toon alle voorstellen</a></p>` : ""}
       ${params.get("hoofdstuk") ? `<p class="hulp">Alleen hoofdstuk ${escapeHtml(params.get("hoofdstuk"))}. <a href="/voorstellen.html${afgerond ? "?groep=afgerond" : ""}">Toon alles</a></p>` : ""}
       ${inhoud}
       <p class="vs-nieuw"><button type="button" class="knop tweede" id="nieuw-hoofdstuk">Nieuw hoofdstuk voorstellen</button></p>
@@ -191,10 +197,11 @@ function actiesHtml(v, checklist, ik) {
   return `<form class="vs-beoordeling" novalidate>
     <h2>Beoordelen</h2>
     ${v.achterhaald ? `<p class="melding fout">Deze paragraaf is gewijzigd sinds het voorstel werd gemaakt. Goedkeuren kan niet meer. Wijs het voorstel af met als reden "achterhaald".</p>` : ""}
-    <fieldset class="vs-checklist">
-      <legend>Checklist</legend>
-      ${checklist.map((c) => `<label><input type="checkbox" name="${c.id}"> ${escapeHtml(c.tekst)}</label>`).join("")}
-    </fieldset>
+    <div class="vs-checklist">
+      <p class="hulp">Controleer voordat je goedkeurt:</p>
+      <ul class="vs-checkvragen">${checklist.map((c) => `<li>${escapeHtml(c.tekst)}</li>`).join("")}</ul>
+      <label class="vs-akkoord"><input type="checkbox" name="akkoord"> <strong>Alles gecontroleerd en akkoord</strong></label>
+    </div>
     <label class="vv-veld">Reden bij afwijzen
       <textarea class="veld" name="reden" rows="2" placeholder="Verplicht als je afwijst"></textarea>
     </label>
@@ -218,8 +225,16 @@ const BEVESTIGING = {
 async function toonVoorstel(id) {
   await namenGeladen;
   const { voorstel: v, checklist } = await haalVoorstel(id);
+  voorstelChecklist = checklist;
   const ik = gekozenRedacteur();
   const klaar = BEVESTIGING[params.get("klaar")];
+  let volgende = null;
+  if (ik && ["goedgekeurd", "afgewezen"].includes(params.get("klaar"))) {
+    try {
+      const open = (await haalVoorstellen("open")).voorstellen;
+      volgende = open.filter((x) => x.status === "ter_validatie" && x.auteur !== ik && x.id !== v.id).sort((a, b) => a.id - b.id)[0] || null;
+    } catch { volgende = null; }
+  }
   let hoofdstukTitel = "";
   if (v.hoofdstuk_id) {
     try { hoofdstukTitel = (await haalHoofdstuk(v.hoofdstuk_id)).hoofdstuk.chapter.title; } catch { hoofdstukTitel = ""; }
@@ -230,7 +245,10 @@ async function toonVoorstel(id) {
       <nav class="kruimel" aria-label="Kruimelpad"><a href="/">Start</a> / <a href="/voorstellen.html">Voorstellen</a> / #${v.id}</nav>
       ${klaar ? `<div class="vs-bevestiging" role="status">
           ${klaar.beeld ? `<span data-beeldvak><img data-optioneel src="/assets/fin/${klaar.beeld}" alt="${klaar.alt}"></span>` : ""}
-          <p>${klaar.tekst}</p></div>` : ""}
+          <p>${klaar.tekst}</p>
+          ${["goedgekeurd", "afgewezen"].includes(params.get("klaar")) && ik ? (volgende
+            ? `<p><a class="knop hoofd" href="/voorstellen.html?id=${volgende.id}">Volgende voorstel beoordelen (#${volgende.id}) →</a></p>`
+            : `<p class="hulp">Er wacht verder niets op jouw beoordeling.</p>`) : ""}</div>` : ""}
       <header class="vs-kop">
         <span class="label">${escapeHtml(SOORT_NAAM[v.soort])}</span>
         <h1>Voorstel #${v.id}</h1>
@@ -269,9 +287,9 @@ function koppelActies(v) {
   const beoordeling = hoofdEl.querySelector(".vs-beoordeling");
   if (beoordeling) {
     const goed = beoordeling.querySelector('[data-actie="goedkeuren"]');
-    const vakjes = [...beoordeling.querySelectorAll('input[type="checkbox"]')];
-    const check = () => { goed.disabled = v.achterhaald || !vakjes.every((x) => x.checked); };
-    vakjes.forEach((x) => x.addEventListener("change", check));
+    const akkoord = beoordeling.querySelector('input[name="akkoord"]');
+    const check = () => { goed.disabled = v.achterhaald || !akkoord.checked; };
+    akkoord.addEventListener("change", check);
     check();
   }
   hoofdEl.querySelectorAll("[data-actie]").forEach((knop) => {
@@ -300,7 +318,9 @@ function koppelActies(v) {
       const invoer = { id: v.id, actie };
       const beoordeling = hoofdEl.querySelector(".vs-beoordeling");
       if (beoordeling && (actie === "goedkeuren" || actie === "afwijzen")) {
-        invoer.checklist = Object.fromEntries([...beoordeling.querySelectorAll('input[type="checkbox"]')].map((x) => [x.name, x.checked]));
+        // Eén vinkje "Alles gecontroleerd en akkoord" staat voor alle punten van de checklist.
+        const akkoord = beoordeling.querySelector('input[name="akkoord"]').checked;
+        invoer.checklist = Object.fromEntries(voorstelChecklist.map((c) => [c.id, akkoord]));
         invoer.reden = beoordeling.reden.value;
         if (actie === "afwijzen" && !invoer.reden.trim()) {
           const m = beoordeling.querySelector(".melding"); m.textContent = "Vul bij afwijzen een reden in."; m.hidden = false; beoordeling.reden.focus();
