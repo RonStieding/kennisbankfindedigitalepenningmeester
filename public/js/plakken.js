@@ -150,9 +150,10 @@ const escape = (s) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;",
 // ---------- Hulp bij plakken (knop bij het tekstvak van een nieuw hoofdstuk) ----------
 export const CHATGPT_OPDRACHT = `Zet de tekst hieronder om voor de FinSport-kennisbank.
 - Verander niets aan de inhoud: geen bedragen, percentages, data, regels of namen aanpassen, niets weglaten en niets toevoegen.
+- Laat de titel van het hoofdstuk weg; die vul ik zelf in.
 - Zet voor elke vraag of tussenkop ## en een spatie, op een eigen regel.
-- Gebruik "- " voor opsommingen, **tekst** voor vet en [tekst](https://...) voor links.
-- Haal paginanummers, kop- en voetteksten en afgebroken woorden weg.
+- Gebruik "- " voor opsommingen, **tekst** voor vet, [tekst](https://...) voor links en | kolom | kolom | voor tabellen.
+- Haal paginanummers en kop- en voetteksten weg, en herstel woorden die aan het eind van een regel zijn afgebroken.
 - Geef alleen de omgezette tekst terug, zonder uitleg ervoor of erna.
 
 Tekst:
@@ -165,12 +166,11 @@ export function tekstVeldMetHulp(textareaHtml) {
       <label for="nh-tekst">Tekst</label>
       <button type="button" class="hulp-knop" data-plak="hulp" aria-expanded="false" aria-controls="plak-hulp">Tekst uit Word of PDF?</button>
     </div>
-    <span class="hulp">Elke vraag wordt een eigen paragraaf. Plak uit Word, of begin zelf een regel met <code>## </code>.</span>
     <div class="plak-hulp" id="plak-hulp" hidden>
       <section class="plak-kaart">
         <h4>Uit Word</h4>
         <ol>
-          <li>Geef elke vraag de stijl <strong>Kop 2</strong>.</li>
+          <li>Geef elke vraag de stijl <strong>Kop 2</strong>. Staat de titel bovenaan als kopje, dan komt die vanzelf in het veld Titel.</li>
           <li>Kopieer alles (Ctrl+A, Ctrl+C).</li>
           <li>Plak hieronder. Opsommingen, vet, links en tabellen gaan mee.</li>
         </ol>
@@ -225,6 +225,19 @@ export function koppelPlakHulp(container) {
   });
 }
 
+// Begint geplakte tekst met een kopje en is de titel nog leeg, dan is dat kopje de titel van het
+// hoofdstuk en geen vraag: het gaat naar het veld Titel en uit de tekst.
+function vulTitelIn(tekstvak) {
+  const titelVeld = tekstvak.form?.elements.hoofdstuk_titel;
+  if (!titelVeld || titelVeld.value.trim()) return;
+  const kop = /^\s*## +(.+?)\s*(?:\n|$)/.exec(tekstvak.value);
+  if (!kop) return;
+  titelVeld.value = kop[1].slice(0, 200);
+  titelVeld.dispatchEvent(new Event("input", { bubbles: true }));
+  tekstvak.value = tekstvak.value.slice(kop[0].length).replace(/^\s*\n/, "");
+  tekstvak.dispatchEvent(new Event("input", { bubbles: true }));
+}
+
 // Koppelt het omzetten aan een tekstvak. Het resultaat komt op de plek van de cursor.
 // Met { controleerKopjes: true } (nieuw hoofdstuk) volgt na het plakken een controle op kopjes.
 export function plakUitWord(tekstvak, { controleerKopjes = false } = {}) {
@@ -237,6 +250,7 @@ export function plakUitWord(tekstvak, { controleerKopjes = false } = {}) {
     tekstvak.insertAdjacentElement("afterend", melding);
   }
   tekstvak.addEventListener("paste", (e) => {
+    const wasLeeg = !tekstvak.value.trim();
     const html = e.clipboardData?.getData("text/html");
     const tekst = html ? htmlNaarKennisbank(html) : "";
     if (tekst) {
@@ -245,6 +259,6 @@ export function plakUitWord(tekstvak, { controleerKopjes = false } = {}) {
       tekstvak.dispatchEvent(new Event("input", { bubbles: true }));
     }
     // Ook bij plakken zonder opmaak: na het plakken controleren.
-    if (melding) setTimeout(() => toonControle(tekstvak, melding), 0);
+    if (melding) setTimeout(() => { if (wasLeeg) vulTitelIn(tekstvak); toonControle(tekstvak, melding); }, 0);
   });
 }
