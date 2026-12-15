@@ -126,7 +126,7 @@ function toonControle(tekstvak, melding) {
     const voorbeelden = kandidaten.slice(0, 3).map((i) => `<li>${escape(regels[i].trim().replace(/\*\*/g, ""))}</li>`).join("");
     melding.innerHTML = `<p><strong>${kandidaten.length === 1 ? "Eén regel lijkt" : `${kandidaten.length} regels lijken`} op een kopje</strong>, maar ${kandidaten.length === 1 ? "wordt" : "worden"} nu geen eigen vraag:</p>
       <ul>${voorbeelden}${kandidaten.length > 3 ? `<li>en ${kandidaten.length - 3} meer</li>` : ""}</ul>
-      <p><button type="button" class="knop tweede klein" data-plak="vragen">Maak er vragen van</button>
+      <p><button type="button" class="knop hoofd klein" data-plak="vragen">Maak er vragen van</button>
       <button type="button" class="knop tekstknop klein" data-plak="sluiten">Zo laten</button></p>`;
   } else if (!kopjes) {
     melding.innerHTML = `<p><strong>Er zijn geen kopjes gevonden.</strong> Het hele hoofdstuk wordt dan één lange tekst.
@@ -147,7 +147,7 @@ function toonControle(tekstvak, melding) {
 
 const escape = (s) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
-// ---------- Hulp bij plakken (de ⓘ bij het tekstvak van een nieuw hoofdstuk) ----------
+// ---------- Hulp bij plakken (knop bij het tekstvak van een nieuw hoofdstuk) ----------
 export const CHATGPT_OPDRACHT = `Zet de tekst hieronder om voor de FinSport-kennisbank.
 - Verander niets aan de inhoud: geen bedragen, percentages, data, regels of namen aanpassen, niets weglaten en niets toevoegen.
 - Zet voor elke vraag of tussenkop ## en een spatie, op een eigen regel.
@@ -158,43 +158,68 @@ export const CHATGPT_OPDRACHT = `Zet de tekst hieronder om voor de FinSport-kenn
 Tekst:
 `;
 
-export function plakHulpHtml() {
-  return `<details class="plak-hulp">
-    <summary><span aria-hidden="true">ⓘ</span> Hulp: tekst uit Word, PDF of een website plakken</summary>
-    <div class="plak-hulp-inhoud">
-      <p><strong>Uit Word</strong></p>
-      <ol>
-        <li>Geef in Word elke vraag de stijl <strong>Kop 2</strong> (tabblad Start, Stijlen). De titel van het hoofdstuk vul je hierboven in, niet als kopje.</li>
-        <li>Selecteer de tekst (Ctrl+A) en kopieer (Ctrl+C).</li>
-        <li>Plak hier (Ctrl+V). Kopjes worden vanzelf een eigen vraag; opsommingen, vet, links en tabellen gaan mee.</li>
-      </ol>
-      <p><strong>Uit een PDF of rommelige tekst</strong></p>
-      <ol>
-        <li>Kopieer de opdracht hieronder en plak die in ChatGPT.</li>
-        <li>Plak de tekst of de PDF eronder en verstuur.</li>
-        <li>Kopieer het antwoord van ChatGPT en plak het hier. Lees het goed na: controleer vooral bedragen en data.</li>
-      </ol>
-      <pre class="plak-hulp-opdracht">${CHATGPT_OPDRACHT.replace(/&/g, "&amp;").replace(/</g, "&lt;")}</pre>
-      <p><button type="button" class="knop tweede klein" data-plak="kopieer-opdracht">Kopieer opdracht voor ChatGPT</button>
-        <span class="hulp" data-plak="gekopieerd" hidden>Gekopieerd.</span></p>
-      <p class="hulp">Zelf typen kan ook: begin een regel met <code>## </code> voor een vraag, <code>- </code> voor een opsomming.</p>
+// Het tekstveld van een nieuw hoofdstuk, met een knop die de uitleg voor Word en PDF openklapt.
+export function tekstVeldMetHulp(textareaHtml) {
+  return `<div class="vv-veld tekst-veld">
+    <div class="tekst-kop">
+      <label for="nh-tekst">Tekst</label>
+      <button type="button" class="hulp-knop" data-plak="hulp" aria-expanded="false" aria-controls="plak-hulp">Tekst uit Word of PDF?</button>
     </div>
-  </details>`;
+    <span class="hulp">Elke vraag wordt een eigen paragraaf. Plak uit Word, of begin zelf een regel met <code>## </code>.</span>
+    <div class="plak-hulp" id="plak-hulp" hidden>
+      <section class="plak-kaart">
+        <h4>Uit Word</h4>
+        <ol>
+          <li>Geef elke vraag de stijl <strong>Kop 2</strong>.</li>
+          <li>Kopieer alles (Ctrl+A, Ctrl+C).</li>
+          <li>Plak hieronder. Opsommingen, vet, links en tabellen gaan mee.</li>
+        </ol>
+      </section>
+      <section class="plak-kaart">
+        <h4>Uit een PDF, via ChatGPT</h4>
+        <ol>
+          <li>Kopieer de opdracht en plak die in ChatGPT.</li>
+          <li>Zet de tekst of PDF eronder en verstuur.</li>
+          <li>Plak het antwoord hieronder. Controleer bedragen en data.</li>
+        </ol>
+        <div class="plak-kaart-knoppen">
+          <button type="button" class="knop hoofd klein" data-plak="kopieer-opdracht">Kopieer opdracht</button>
+          <button type="button" class="knop tekstknop klein" data-plak="toon-opdracht" aria-expanded="false">Bekijk opdracht</button>
+        </div>
+        <pre class="plak-hulp-opdracht" hidden>${CHATGPT_OPDRACHT.replace(/&/g, "&amp;").replace(/</g, "&lt;")}</pre>
+      </section>
+    </div>
+    ${textareaHtml}
+  </div>`;
 }
 
 export function koppelPlakHulp(container) {
+  const hulpKnop = container.querySelector('[data-plak="hulp"]');
+  const paneel = container.querySelector(".plak-hulp");
+  if (!hulpKnop || !paneel) return;
+  hulpKnop.addEventListener("click", () => {
+    const open = paneel.hidden;
+    paneel.hidden = !open;
+    hulpKnop.setAttribute("aria-expanded", String(open));
+  });
+  const toon = container.querySelector('[data-plak="toon-opdracht"]');
+  const opdracht = container.querySelector(".plak-hulp-opdracht");
+  toon.addEventListener("click", () => {
+    opdracht.hidden = !opdracht.hidden;
+    toon.setAttribute("aria-expanded", String(!opdracht.hidden));
+    toon.textContent = opdracht.hidden ? "Bekijk opdracht" : "Verberg opdracht";
+  });
   const knop = container.querySelector('[data-plak="kopieer-opdracht"]');
-  if (!knop) return;
   knop.addEventListener("click", async () => {
     try {
       await navigator.clipboard.writeText(CHATGPT_OPDRACHT);
-      const ok = container.querySelector('[data-plak="gekopieerd"]');
-      ok.hidden = false;
-      setTimeout(() => { ok.hidden = true; }, 2500);
+      knop.textContent = "✓ Gekopieerd";
+      setTimeout(() => { knop.textContent = "Kopieer opdracht"; }, 2500);
     } catch {
-      // Geen toegang tot het klembord: selecteer de tekst zodat Ctrl+C werkt.
+      // Geen toegang tot het klembord: toon en selecteer de opdracht, zodat Ctrl+C werkt.
+      opdracht.hidden = false;
       const r = document.createRange();
-      r.selectNodeContents(container.querySelector(".plak-hulp-opdracht"));
+      r.selectNodeContents(opdracht);
       getSelection().removeAllRanges(); getSelection().addRange(r);
     }
   });

@@ -6,7 +6,7 @@ import {
 } from "./data.js";
 import { markdownNaarHtml, escapeHtml } from "./tekst.js";
 import { vergelijkHtml } from "./vergelijk.js";
-import { plakUitWord, plakHulpHtml, koppelPlakHulp } from "./plakken.js";
+import { plakUitWord, tekstVeldMetHulp, koppelPlakHulp } from "./plakken.js";
 
 let venster = null;
 
@@ -72,8 +72,7 @@ export async function openVoorstelFormulier(opties) {
             `<option value="${escapeHtml(o.id)}"${o.id === orgNu ? " selected" : ""}>${escapeHtml(o.kind === "landelijk" ? "Alle clubs (landelijk)" : `Alleen ${o.name}`)}</option>`).join("")}</select>`) : ""}
           ${veld("Titel", `<input class="veld" name="hoofdstuk_titel" maxlength="200" required value="${escapeHtml(b.hoofdstuk_titel || "")}">`)}
           ${veld("Korte omschrijving", `<textarea class="veld" name="hoofdstuk_omschrijving" rows="2" required>${escapeHtml(b.hoofdstuk_omschrijving || "")}</textarea>`, "Eén of twee zinnen voor de tegel op de startpagina.")}
-          ${veld("Tekst", `<textarea class="veld vv-tekst" name="nieuw_tekst" rows="10" required>${escapeHtml(b.nieuw_tekst || "")}</textarea>`, "Plak je uit Word, dan worden kopjes (stijl Kop 1 of Kop 2) vanzelf een eigen vraag.")}
-          ${plakHulpHtml()}
+          ${tekstVeldMetHulp(`<textarea class="veld vv-tekst" id="nh-tekst" name="nieuw_tekst" rows="10" required placeholder="Plak hier de tekst uit Word, of typ zelf. Begin elke vraag met ## ">${escapeHtml(b.nieuw_tekst || "")}</textarea>`)}
           <fieldset class="vv-bij" ${orgNu === LANDELIJK ? "hidden" : ""}>
             <legend>Bij welke landelijke hoofdstukken hoort deze tekst?</legend>
             <p class="hulp">Krijgt Fin van iemand uit deze gemeente een vraag over een van deze hoofdstukken, dan geeft hij deze tekst er ook bij. Kies er één of meer.</p>
