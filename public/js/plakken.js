@@ -147,6 +147,59 @@ function toonControle(tekstvak, melding) {
 
 const escape = (s) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
+// ---------- Hulp bij plakken (de ⓘ bij het tekstvak van een nieuw hoofdstuk) ----------
+export const CHATGPT_OPDRACHT = `Zet de tekst hieronder om voor de FinSport-kennisbank.
+- Verander niets aan de inhoud: geen bedragen, percentages, data, regels of namen aanpassen, niets weglaten en niets toevoegen.
+- Zet voor elke vraag of tussenkop ## en een spatie, op een eigen regel.
+- Gebruik "- " voor opsommingen, **tekst** voor vet en [tekst](https://...) voor links.
+- Haal paginanummers, kop- en voetteksten en afgebroken woorden weg.
+- Geef alleen de omgezette tekst terug, zonder uitleg ervoor of erna.
+
+Tekst:
+`;
+
+export function plakHulpHtml() {
+  return `<details class="plak-hulp">
+    <summary><span aria-hidden="true">ⓘ</span> Hulp: tekst uit Word, PDF of een website plakken</summary>
+    <div class="plak-hulp-inhoud">
+      <p><strong>Uit Word</strong></p>
+      <ol>
+        <li>Geef in Word elke vraag de stijl <strong>Kop 2</strong> (tabblad Start, Stijlen). De titel van het hoofdstuk vul je hierboven in, niet als kopje.</li>
+        <li>Selecteer de tekst (Ctrl+A) en kopieer (Ctrl+C).</li>
+        <li>Plak hier (Ctrl+V). Kopjes worden vanzelf een eigen vraag; opsommingen, vet, links en tabellen gaan mee.</li>
+      </ol>
+      <p><strong>Uit een PDF of rommelige tekst</strong></p>
+      <ol>
+        <li>Kopieer de opdracht hieronder en plak die in ChatGPT.</li>
+        <li>Plak de tekst of de PDF eronder en verstuur.</li>
+        <li>Kopieer het antwoord van ChatGPT en plak het hier. Lees het goed na: controleer vooral bedragen en data.</li>
+      </ol>
+      <pre class="plak-hulp-opdracht">${CHATGPT_OPDRACHT.replace(/&/g, "&amp;").replace(/</g, "&lt;")}</pre>
+      <p><button type="button" class="knop tweede klein" data-plak="kopieer-opdracht">Kopieer opdracht voor ChatGPT</button>
+        <span class="hulp" data-plak="gekopieerd" hidden>Gekopieerd.</span></p>
+      <p class="hulp">Zelf typen kan ook: begin een regel met <code>## </code> voor een vraag, <code>- </code> voor een opsomming.</p>
+    </div>
+  </details>`;
+}
+
+export function koppelPlakHulp(container) {
+  const knop = container.querySelector('[data-plak="kopieer-opdracht"]');
+  if (!knop) return;
+  knop.addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(CHATGPT_OPDRACHT);
+      const ok = container.querySelector('[data-plak="gekopieerd"]');
+      ok.hidden = false;
+      setTimeout(() => { ok.hidden = true; }, 2500);
+    } catch {
+      // Geen toegang tot het klembord: selecteer de tekst zodat Ctrl+C werkt.
+      const r = document.createRange();
+      r.selectNodeContents(container.querySelector(".plak-hulp-opdracht"));
+      getSelection().removeAllRanges(); getSelection().addRange(r);
+    }
+  });
+}
+
 // Koppelt het omzetten aan een tekstvak. Het resultaat komt op de plek van de cursor.
 // Met { controleerKopjes: true } (nieuw hoofdstuk) volgt na het plakken een controle op kopjes.
 export function plakUitWord(tekstvak, { controleerKopjes = false } = {}) {

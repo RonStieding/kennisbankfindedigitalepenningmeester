@@ -429,3 +429,9 @@ html { scroll-behavior: smooth; }
 .plak-controle { margin-top: 8px; font-size: 14px; }
 .plak-controle p { margin: 0 0 6px; }
 .plak-controle ul { margin: 0 0 8px; padding-left: 20px; }
+.plak-hulp { margin: -4px 0 12px; font-size: 14px; }
+.plak-hulp summary { cursor: pointer; color: var(--fin-rood); font-weight: 600; width: fit-content; }
+.plak-hulp-inhoud { margin-top: 8px; padding: 12px 16px; background: var(--grijs-licht); border-radius: var(--radius); }
+.plak-hulp-inhoud p { margin: 8px 0 4px; }
+.plak-hulp-inhoud ol { margin: 0 0 8px; padding-left: 20px; }
+.plak-hulp-opdracht { white-space: pre-wrap; font-size: 13px; background: #fff; border: 1px solid var(--grijs-lijn); border-radius: 8px; padding: 10px 12px; margin: 8px 0; max-height: 180px; overflow: auto; }
