@@ -424,3 +424,8 @@ html { scroll-behavior: smooth; }
 .gemeente .tegels { margin-top: 12px; }
 .gemeentes #org-nieuw { margin-top: 24px; }
 .gemeentes .org-formulier { margin-top: 12px; }
+
+/* Controle op kopjes na plakken in "Nieuw hoofdstuk" */
+.plak-controle { margin-top: 8px; font-size: 14px; }
+.plak-controle p { margin: 0 0 6px; }
+.plak-controle ul { margin: 0 0 8px; padding-left: 20px; }

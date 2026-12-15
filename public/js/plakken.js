@@ -91,15 +91,82 @@ export function htmlNaarKennisbank(html) {
     .join("").replace(/\*\*\s*\*\*/g, "").trim();
 }
 
+// ---------- Controle op kopjes (zonder AI) ----------
+// Alleen regels met "## " worden bij een nieuw hoofdstuk een eigen vraag. In Word worden kopjes vaak
+// als vette tekst getypt in plaats van met de stijl Kop 1 of Kop 2; die zijn hieronder te herkennen.
+const KANDIDAAT_VET = /^\*\*([^*]{2,150}?)\*\*\s*:?$/;      // een regel die helemaal vet is
+const KANDIDAAT_VRAAG = /^(?![-|#>*])(.{3,150}\?)$/;          // een losse korte regel die eindigt op een vraagteken
+
+export function controleerKopjes(tekst) {
+  const r = tekst.split("\n");
+  const losseRegel = (i) => !r[i - 1]?.trim() && !r[i + 1]?.trim();
+  const kandidaten = [];
+  r.forEach((regel, i) => {
+    const t = regel.trim();
+    if (!t || t.startsWith("## ")) return;
+    if (KANDIDAAT_VET.test(t) || (KANDIDAAT_VRAAG.test(t) && losseRegel(i))) kandidaten.push(i);
+  });
+  return { kopjes: r.filter((regel) => regel.startsWith("## ")).length, kandidaten };
+}
+
+export function maakVragen(tekst, kandidaten) {
+  const r = tekst.split("\n");
+  for (const i of kandidaten) {
+    const t = r[i].trim();
+    const vet = KANDIDAAT_VET.exec(t);
+    r[i] = `## ${(vet ? vet[1] : t).replace(/:$/, "").trim()}`;
+  }
+  return r.join("\n");
+}
+
+function toonControle(tekstvak, melding) {
+  const { kopjes, kandidaten } = controleerKopjes(tekstvak.value);
+  const regels = tekstvak.value.split("\n");
+  if (kandidaten.length) {
+    const voorbeelden = kandidaten.slice(0, 3).map((i) => `<li>${escape(regels[i].trim().replace(/\*\*/g, ""))}</li>`).join("");
+    melding.innerHTML = `<p><strong>${kandidaten.length === 1 ? "Eén regel lijkt" : `${kandidaten.length} regels lijken`} op een kopje</strong>, maar ${kandidaten.length === 1 ? "wordt" : "worden"} nu geen eigen vraag:</p>
+      <ul>${voorbeelden}${kandidaten.length > 3 ? `<li>en ${kandidaten.length - 3} meer</li>` : ""}</ul>
+      <p><button type="button" class="knop tweede klein" data-plak="vragen">Maak er vragen van</button>
+      <button type="button" class="knop tekstknop klein" data-plak="sluiten">Zo laten</button></p>`;
+  } else if (!kopjes) {
+    melding.innerHTML = `<p><strong>Er zijn geen kopjes gevonden.</strong> Het hele hoofdstuk wordt dan één lange tekst.
+      Gebruik in Word de stijl Kop 1 of Kop 2 voor elke vraag, of zet zelf <code>## </code> voor een vraag.</p>
+      <p><button type="button" class="knop tekstknop klein" data-plak="sluiten">Begrepen</button></p>`;
+  } else {
+    melding.hidden = true;
+    return;
+  }
+  melding.hidden = false;
+  melding.querySelector('[data-plak="vragen"]')?.addEventListener("click", () => {
+    tekstvak.value = maakVragen(tekstvak.value, kandidaten);
+    tekstvak.dispatchEvent(new Event("input", { bubbles: true }));
+    toonControle(tekstvak, melding);
+  });
+  melding.querySelector('[data-plak="sluiten"]').addEventListener("click", () => { melding.hidden = true; });
+}
+
+const escape = (s) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
 // Koppelt het omzetten aan een tekstvak. Het resultaat komt op de plek van de cursor.
-export function plakUitWord(tekstvak) {
+// Met { controleerKopjes: true } (nieuw hoofdstuk) volgt na het plakken een controle op kopjes.
+export function plakUitWord(tekstvak, { controleerKopjes = false } = {}) {
+  let melding = null;
+  if (controleerKopjes) {
+    melding = document.createElement("div");
+    melding.className = "melding let-op plak-controle";
+    melding.setAttribute("role", "status");
+    melding.hidden = true;
+    tekstvak.insertAdjacentElement("afterend", melding);
+  }
   tekstvak.addEventListener("paste", (e) => {
     const html = e.clipboardData?.getData("text/html");
-    if (!html) return;
-    const tekst = htmlNaarKennisbank(html);
-    if (!tekst) return;
-    e.preventDefault();
-    tekstvak.setRangeText(tekst, tekstvak.selectionStart, tekstvak.selectionEnd, "end");
-    tekstvak.dispatchEvent(new Event("input", { bubbles: true }));
+    const tekst = html ? htmlNaarKennisbank(html) : "";
+    if (tekst) {
+      e.preventDefault();
+      tekstvak.setRangeText(tekst, tekstvak.selectionStart, tekstvak.selectionEnd, "end");
+      tekstvak.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+    // Ook bij plakken zonder opmaak: na het plakken controleren.
+    if (melding) setTimeout(() => toonControle(tekstvak, melding), 0);
   });
 }

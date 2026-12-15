@@ -122,7 +122,7 @@ export async function openVoorstelFormulier(opties) {
   const form = venster.querySelector("form");
   const melding = form.querySelector(".melding");
   // Plakken uit Word of Google Docs neemt kopjes, opsommingen, vet, links en tabellen mee.
-  form.querySelectorAll("textarea.vv-tekst").forEach(plakUitWord);
+  form.querySelectorAll("textarea.vv-tekst").forEach((t) => plakUitWord(t, { controleerKopjes: soort === "nieuw_hoofdstuk" }));
   form.organisatie_id?.addEventListener("change", () => {
     form.querySelector(".vv-bij").hidden = form.organisatie_id.value === LANDELIJK;
   });
