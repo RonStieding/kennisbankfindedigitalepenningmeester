@@ -42,6 +42,57 @@ function inline(node) {
 
 const regels = (s) => s.split("\n").map((r) => r.trim()).filter(Boolean);
 
+// Een vraag-ID zoals in de Word-hoofdstukken van FinSport: "H15.01 — ...", "RTM-H02.3 ...".
+const VRAAG_ID = /^[A-Z]{0,5}-?H\d{1,3}[.\-]\d{1,3}\b/;
+// Een regel met documentgegevens ("Versie 0.4 · status: Concept · peildatum ...") hoort niet in de tekst:
+// de kennisbank houdt zelf versies bij.
+const VERSIEREGEL = /^\*{0,2}_?versie\s+[\d.]+\s*[·|,-]\s*status\b/i;
+
+// Nummers die al in een kopje staan haalt de kennisbank weg; hij nummert de vragen zelf (1, 2, 3 ...).
+// Zelfde regel als zonderNummer() in netlify/lib/voorstellen.mjs.
+export function zonderNummer(titel) {
+  return titel.replace(/^(?:[A-Z]{0,5}-?H\d{1,3}[.\-]\d{1,3}\s*[—–:-]\s*|(?:\d{1,2}(?:\.\d{1,2})+\.?|\d{1,2}[.)])\s*[—–:]?\s*(?=\S))/, "").trim() || titel;
+}
+
+// Kopjes indelen zoals de bestaande hoofdstukken: een titel, dan vragen.
+// - Het eerste kopje op het hoogste niveau is de titel van het hoofdstuk (als dat boven de tekst staat).
+// - Vragen zijn de kopjes met een vraag-ID (H15.01 ...), of anders de meest voorkomende kopjes.
+// - Hogere kopjes, zoals "Deel A — ...", worden een vette regel bovenaan de eerstvolgende vraag.
+// - Lagere kopjes worden een vette regel in de tekst.
+function ordenKoppen(blokken) {
+  for (let i = blokken.length - 1; i >= 0; i--) if (blokken[i].soort === "tekst" && VERSIEREGEL.test(blokken[i].tekst)) blokken.splice(i, 1);
+  const koppen = blokken.filter((b) => b.soort === "kop");
+  if (!koppen.length) return;
+  let titel = null;
+  const hoogste = Math.min(...koppen.map((k) => k.niveau));
+  if (koppen[0] === blokken[0] && koppen[0].niveau === hoogste && koppen.filter((k) => k.niveau === hoogste).length === 1) titel = koppen[0];
+  const rest = koppen.filter((k) => k !== titel);
+  let vraagNiveau = null;
+  const metId = rest.filter((k) => VRAAG_ID.test(k.kop));
+  if (metId.length) vraagNiveau = Math.min(...metId.map((k) => k.niveau));
+  else if (rest.length) {
+    const tel = new Map();
+    for (const k of rest) tel.set(k.niveau, (tel.get(k.niveau) || 0) + 1);
+    vraagNiveau = [...tel.entries()].sort((a, b) => b[1] - a[1] || a[0] - b[0])[0][0];
+  }
+  let deel = null;
+  for (let i = 0; i < blokken.length; i++) {
+    const b = blokken[i];
+    if (b.soort !== "kop") continue;
+    if (b === titel) { b.tekst = `## ${b.kop.replace(/^hoofdstuk\s+\d+\s*[—–:-]\s*/i, "")}`; continue; }
+    // Met vraag-ID's in het document is een kopje zonder ID op hetzelfde niveau een tussenkop ("Deel A").
+    const tussenkop = /^deel\s+\S/i.test(b.kop) || (metId.length > 0 && b.niveau === vraagNiveau && !VRAAG_ID.test(b.kop));
+    if (b.niveau === vraagNiveau && !tussenkop) {
+      b.tekst = `## ${zonderNummer(b.kop)}`;
+      if (deel) { blokken.splice(i + 1, 0, { soort: "tekst", tekst: `**${deel}**` }); deel = null; i++; }
+    } else if (b.niveau < vraagNiveau || tussenkop) {
+      deel = b.kop; blokken.splice(i, 1); i--;
+    } else {
+      b.soort = "tekst"; b.tekst = `**${b.kop}**`;
+    }
+  }
+}
+
 export function htmlNaarKennisbank(html) {
   const doc = new DOMParser().parseFromString(html, "text/html");
   const blokken = []; // { soort: "tekst" | "kop" | "lijst" | "tabel", tekst }
@@ -57,7 +108,8 @@ export function htmlNaarKennisbank(html) {
       sluitLos();
       if (isKop(k)) {
         const tekst = inline(k).replace(/\*\*/g, "").replace(/\s+/g, " ").trim();
-        if (tekst) blokken.push({ soort: "kop", tekst: `## ${tekst}` });
+        const niveau = /^H([1-6])$/.test(k.tagName) ? Number(k.tagName[1]) : /MsoTitle/.test(k.className || "") ? 1 : 2;
+        if (tekst) blokken.push({ soort: "kop", niveau, kop: tekst });
       } else if (k.tagName === "UL" || k.tagName === "OL") {
         for (const li of k.querySelectorAll("li")) {
           const eigen = li.cloneNode(true);
@@ -86,6 +138,7 @@ export function htmlNaarKennisbank(html) {
   }
 
   blok(doc.body);
+  ordenKoppen(blokken);
   // Opsommingen direct onder elkaar; al het andere met een witregel ertussen.
   return blokken.map((b, i) => (i === 0 ? "" : b.soort === "lijst" && blokken[i - 1].soort === "lijst" ? "\n" : "\n\n") + b.tekst)
     .join("").replace(/\*\*\s*\*\*/g, "").trim();
@@ -106,7 +159,14 @@ export function controleerKopjes(tekst) {
     if (!t || t.startsWith("## ")) return;
     if (KANDIDAAT_VET.test(t) || (KANDIDAAT_VRAAG.test(t) && losseRegel(i))) kandidaten.push(i);
   });
-  return { kopjes: r.filter((regel) => regel.startsWith("## ")).length, kandidaten };
+  const kopjes = r.filter((regel) => regel.startsWith("## ")).length;
+  // Heeft de tekst al vragen, dan zijn vette regels zoals "Verder geldt:" of "Deel A — ..." tussenkopjes
+  // binnen een antwoord. Alleen een vette of losse regel die eindigt op een vraagteken is dan nog verdacht.
+  const vraagLijkend = (i) => {
+    const t = r[i].trim().replace(/\*\*/g, "").replace(/:$/, "").trim();
+    return t.endsWith("?") && !/^deel\s+\S/i.test(t);
+  };
+  return { kopjes, kandidaten: kopjes ? kandidaten.filter(vraagLijkend) : kandidaten };
 }
 
 export function maakVragen(tekst, kandidaten) {
@@ -170,9 +230,9 @@ export function tekstVeldMetHulp(textareaHtml) {
       <section class="plak-kaart">
         <h4>Uit Word</h4>
         <ol>
-          <li>Geef elke vraag de stijl <strong>Kop 2</strong>. Staat de titel bovenaan als kopje, dan komt die vanzelf in het veld Titel.</li>
-          <li>Kopieer alles (Ctrl+A, Ctrl+C).</li>
-          <li>Plak hieronder. Opsommingen, vet, links en tabellen gaan mee.</li>
+          <li>Geef elke vraag een kopstijl (bijvoorbeeld <strong>Kop 2</strong>). De titel mag bovenaan als Kop 1.</li>
+          <li>Sleep het bestand in het vak hieronder. Kopiëren en plakken kan ook.</li>
+          <li>De velden worden ingevuld. Controleer ze en klik op Indienen.</li>
         </ol>
       </section>
       <section class="plak-kaart">
@@ -188,6 +248,11 @@ export function tekstVeldMetHulp(textareaHtml) {
         </div>
         <pre class="plak-hulp-opdracht" hidden>${CHATGPT_OPDRACHT.replace(/&/g, "&amp;").replace(/</g, "&lt;")}</pre>
       </section>
+    </div>
+    <div class="word-sleep" data-plak="sleepvak">
+      <span>Sleep een Word-bestand (.docx) hierheen, of
+        <label class="word-kies">kies een bestand<input type="file" accept=".docx,.pdf" data-plak="bestand" hidden></label></span>
+      <span class="word-status" data-plak="status" role="status"></span>
     </div>
     ${textareaHtml}
   </div>`;
@@ -223,6 +288,96 @@ export function koppelPlakHulp(container) {
       getSelection().removeAllRanges(); getSelection().addRange(r);
     }
   });
+}
+
+// ---------- Word-bestand inslepen (zonder AI) ----------
+// mammoth zet een .docx in de browser om naar HTML; daarna gaat het door dezelfde omzetting als plakken.
+// Het bestand verlaat de computer van de redacteur niet.
+let mammothBelofte = null;
+function laadMammoth() {
+  if (window.mammoth) return Promise.resolve(window.mammoth);
+  mammothBelofte ??= new Promise((klaar, mislukt) => {
+    const script = document.createElement("script");
+    script.src = "/vendor/mammoth-1.13.1.min.js";
+    script.onload = () => klaar(window.mammoth);
+    script.onerror = () => { mammothBelofte = null; mislukt(new Error("Het onderdeel om Word te lezen kon niet worden geladen.")); };
+    document.head.append(script);
+  });
+  return mammothBelofte;
+}
+
+const eersteZin = (tekst) => {
+  const regel = tekst.split("\n").map((r) => r.trim()).find((r) => r && !r.startsWith("## ") && !r.startsWith("- ") && !r.startsWith("|"));
+  if (!regel) return "";
+  const schoon = regel.replace(/\*\*/g, "").replace(/\[([^\]]+)\]\([^)]+\)/g, "$1");
+  const zin = (/^.{20,}?[.!?](?=\s|$)/.exec(schoon) || [schoon])[0];
+  return zin.length > 300 ? `${zin.slice(0, 297).replace(/\s+\S*$/, "")}…` : zin;
+};
+
+async function leesWordIn(bestand, tekstvak, melding, status) {
+  const form = tekstvak.form;
+  const veld = (naam) => form?.elements[naam];
+  if (/\.pdf$/i.test(bestand.name)) {
+    status.textContent = "Een PDF kan nog niet direct. Kijk onder \u201cTekst uit Word of PDF?\u201d hoe het via ChatGPT kan.";
+    form?.querySelector('[data-plak="hulp"]')?.getAttribute("aria-expanded") === "false" && form.querySelector('[data-plak="hulp"]').click();
+    return;
+  }
+  if (!/\.docx$/i.test(bestand.name)) {
+    status.textContent = "Alleen Word-bestanden (.docx) kunnen erin. Een ouder .doc-bestand: sla het in Word op als .docx.";
+    return;
+  }
+  if (tekstvak.value.trim() && !confirm("De tekst die er nu staat, wordt vervangen door de inhoud van het Word-bestand. Doorgaan?")) return;
+  status.textContent = "Word-bestand lezen…";
+  try {
+    const mammoth = await laadMammoth();
+    const { value: html } = await mammoth.convertToHtml({ arrayBuffer: await bestand.arrayBuffer() });
+    let tekst = htmlNaarKennisbank(html);
+    if (!tekst) throw new Error("In dit bestand staat geen tekst.");
+    // Het eerste kopje is de titel van het hoofdstuk.
+    const kop = /^## +(.+?)\s*(?:\n|$)/.exec(tekst);
+    const titelVeld = veld("hoofdstuk_titel");
+    if (kop && titelVeld && (!titelVeld.value.trim() || titelVeld.value.trim() === kop[1])) {
+      titelVeld.value = kop[1].slice(0, 200);
+      tekst = tekst.slice(kop[0].length).replace(/^\s*\n/, "");
+    }
+    tekstvak.value = tekst;
+    const titel = titelVeld?.value.trim() || bestand.name.replace(/\.docx$/i, "");
+    const vul = (naam, waarde) => { const v = veld(naam); if (v && !v.value.trim() && waarde) v.value = waarde; };
+    vul("hoofdstuk_omschrijving", eersteZin(tekst.split(/^## /m)[0]) || eersteZin(tekst));
+    vul("wat", `Nieuw hoofdstuk: ${titel}`);
+    vul("waarom", "Nieuw hoofdstuk, aangeleverd als Word-document.");
+    vul("bron", `Word-document \u201c${bestand.name}\u201d`);
+    for (const naam of ["hoofdstuk_titel", "hoofdstuk_omschrijving", "wat", "waarom", "bron"]) veld(naam)?.dispatchEvent(new Event("input", { bubbles: true }));
+    tekstvak.dispatchEvent(new Event("input", { bubbles: true }));
+    const vragen = (tekst.match(/^## /gm) || []).length;
+    status.textContent = `\u2713 Ingelezen uit \u201c${bestand.name}\u201d: ${vragen} ${vragen === 1 ? "vraag" : "vragen"}. Controleer de velden en klik op Indienen.`;
+    if (melding) toonControle(tekstvak, melding);
+    form?.querySelector(".vv-voorbeeld")?.closest("details")?.setAttribute("open", "");
+  } catch (fout) {
+    status.textContent = `Dit bestand kon niet worden gelezen. ${fout.message || ""}`.trim();
+  }
+}
+
+export function koppelWordImport(container) {
+  const vak = container.querySelector('[data-plak="sleepvak"]');
+  const tekstvak = container.querySelector("#nh-tekst");
+  if (!vak || !tekstvak) return;
+  const status = vak.querySelector('[data-plak="status"]');
+  const melding = container.querySelector(".plak-controle");
+  const neem = (bestanden) => { if (bestanden?.length) leesWordIn(bestanden[0], tekstvak, melding, status); };
+  vak.querySelector('[data-plak="bestand"]').addEventListener("change", (e) => { neem(e.target.files); e.target.value = ""; });
+  // Slepen mag op het vak en op het tekstvak zelf.
+  for (const doel of [vak, tekstvak]) {
+    doel.addEventListener("dragover", (e) => {
+      if (![...(e.dataTransfer?.types || [])].includes("Files")) return;
+      e.preventDefault(); vak.classList.add("actief");
+    });
+    doel.addEventListener("dragleave", () => vak.classList.remove("actief"));
+    doel.addEventListener("drop", (e) => {
+      if (!e.dataTransfer?.files?.length) return;
+      e.preventDefault(); vak.classList.remove("actief"); neem(e.dataTransfer.files);
+    });
+  }
 }
 
 // Begint geplakte tekst met een kopje en is de titel nog leeg, dan is dat kopje de titel van het

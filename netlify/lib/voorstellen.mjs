@@ -104,6 +104,12 @@ async function basisVersies(client, bij) {
 
 // Tekst van een nieuw hoofdstuk: elk kopje "## Titel" wordt een eigen paragraaf. De tekst vóór het eerste
 // kopje is de inleiding. Zonder kopjes is alles de inleiding, zoals voorheen.
+// Nummers die al in een kopje staan ("1. Wat ...", "2.3 Wat ...", "H14.01 — Wat ...") halen we weg:
+// de kennisbank nummert de vragen zelf, net als in de bestaande hoofdstukken. Jaartallen blijven staan.
+export function zonderNummer(titel) {
+  return titel.replace(/^(?:[A-Z]{0,5}-?H\d{1,3}[.\-]\d{1,3}\s*[—–:-]\s*|(?:\d{1,2}(?:\.\d{1,2})+\.?|\d{1,2}[.)])\s*[—–:]?\s*(?=\S))/, "").trim() || titel;
+}
+
 export function splitsInParagrafen(tekst) {
   const delen = [];
   let huidig = { titel: "Inleiding", soort: "inleiding", regels: [] };
@@ -111,7 +117,7 @@ export function splitsInParagrafen(tekst) {
     const kop = /^##\s+(.+?)\s*$/.exec(regel);
     if (kop) {
       delen.push(huidig);
-      huidig = { titel: kop[1].slice(0, 200), soort: "vraag", regels: [] };
+      huidig = { titel: zonderNummer(kop[1]).slice(0, 200), soort: "vraag", regels: [] };
     } else {
       huidig.regels.push(regel);
     }
@@ -454,7 +460,8 @@ async function pasToe(client, v, beoordelaar) {
     for (const deel of delen) {
       const nr = deel.soort === "inleiding" ? 0 : ++vraagNummer;
       await voegParagraafToe(client, versie.id, {
-        paragraaf_id: `${hoofdstukId}-P${String(nr).padStart(2, "0")}`, volgorde: volgorde++, soort: deel.soort, nummer: null,
+        // Vragen krijgen een nummer (1, 2, 3 ...), zoals in de bestaande hoofdstukken.
+        paragraaf_id: `${hoofdstukId}-P${String(nr).padStart(2, "0")}`, volgorde: volgorde++, soort: deel.soort, nummer: nr ? String(nr) : null,
         titel: deel.titel, kop_origineel: null, tekst: deel.tekst, reviewdatum, reviewtermijn_maanden: termijn,
       });
     }

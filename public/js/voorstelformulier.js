@@ -6,7 +6,7 @@ import {
 } from "./data.js";
 import { markdownNaarHtml, escapeHtml } from "./tekst.js";
 import { vergelijkHtml } from "./vergelijk.js";
-import { plakUitWord, tekstVeldMetHulp, koppelPlakHulp } from "./plakken.js";
+import { plakUitWord, tekstVeldMetHulp, koppelPlakHulp, koppelWordImport, zonderNummer } from "./plakken.js";
 
 let venster = null;
 
@@ -73,6 +73,10 @@ export async function openVoorstelFormulier(opties) {
           ${veld("Titel", `<input class="veld" name="hoofdstuk_titel" maxlength="200" required value="${escapeHtml(b.hoofdstuk_titel || "")}">`)}
           ${veld("Korte omschrijving", `<textarea class="veld" name="hoofdstuk_omschrijving" rows="2" required>${escapeHtml(b.hoofdstuk_omschrijving || "")}</textarea>`, "Eén of twee zinnen voor de tegel op de startpagina.")}
           ${tekstVeldMetHulp(`<textarea class="veld vv-tekst" id="nh-tekst" name="nieuw_tekst" rows="10" required placeholder="Plak hier de tekst uit Word, of typ zelf. Begin elke vraag met ## ">${escapeHtml(b.nieuw_tekst || "")}</textarea>`)}
+          <details class="vv-blok">
+            <summary>Voorbeeld: zo komt het hoofdstuk in de kennisbank</summary>
+            <div class="vv-voorbeeld"></div>
+          </details>
           <fieldset class="vv-bij" ${orgNu === LANDELIJK ? "hidden" : ""}>
             <legend>Bij welke landelijke hoofdstukken hoort deze tekst?</legend>
             <p class="hulp">Krijgt Fin van iemand uit deze gemeente een vraag over een van deze hoofdstukken, dan geeft hij deze tekst er ook bij. Kies er één of meer.</p>
@@ -124,6 +128,7 @@ export async function openVoorstelFormulier(opties) {
   // Plakken uit Word of Google Docs neemt kopjes, opsommingen, vet, links en tabellen mee.
   form.querySelectorAll("textarea.vv-tekst").forEach((t) => plakUitWord(t, { controleerKopjes: soort === "nieuw_hoofdstuk" }));
   koppelPlakHulp(form);
+  koppelWordImport(form);
   form.organisatie_id?.addEventListener("change", () => {
     form.querySelector(".vv-bij").hidden = form.organisatie_id.value === LANDELIJK;
   });
@@ -131,19 +136,22 @@ export async function openVoorstelFormulier(opties) {
 
   function werkVoorbeeldBij() {
     if (!voorbeeld) return;
-    const titel = form.nieuw_titel.value, tekst = form.nieuw_tekst.value;
+    const titel = (soort === "nieuw_hoofdstuk" ? form.hoofdstuk_titel : form.nieuw_titel).value, tekst = form.nieuw_tekst.value;
     if (soort === "wijzigen") {
       const titelDeel = titel !== basisTitel ? `<p class="hulp">Titel</p><pre class="vergelijking">${vergelijkHtml(basisTitel, titel)}</pre>` : "";
       const tekstDeel = tekst !== basisTekst ? `<pre class="vergelijking">${vergelijkHtml(basisTekst, tekst)}</pre>` : `<p class="hulp">De tekst is nog niet gewijzigd.</p>`;
       voorbeeld.innerHTML = titelDeel + tekstDeel + `<p class="hulp">Zo ziet de nieuwe tekst eruit:</p><div class="md vv-weergave">${markdownNaarHtml(tekst)}</div>`;
     } else {
-      voorbeeld.innerHTML = `<div class="md vv-weergave"><h3>${escapeHtml(titel)}</h3>${markdownNaarHtml(tekst)}</div>`;
+      // Zoals het hoofdstuk straks in de kennisbank staat: de vragen genummerd 1, 2, 3 ...
+      let nr = 0;
+      const genummerd = soort === "nieuw_hoofdstuk" ? tekst.replace(/^## +(.*)$/gm, (_, kop) => `## ${++nr}. ${zonderNummer(kop)}`) : tekst;
+      voorbeeld.innerHTML = `<div class="md vv-weergave">${soort === "nieuw_hoofdstuk" ? `<h2>${escapeHtml(titel)}</h2>` : `<h3>${escapeHtml(titel)}</h3>`}${markdownNaarHtml(genummerd)}</div>`;
     }
   }
   if (voorbeeld) {
     let t;
     form.addEventListener("input", (e) => {
-      if (!["nieuw_titel", "nieuw_tekst"].includes(e.target.name)) return;
+      if (!["nieuw_titel", "nieuw_tekst", "hoofdstuk_titel"].includes(e.target.name)) return;
       clearTimeout(t); t = setTimeout(werkVoorbeeldBij, 250);
     });
     werkVoorbeeldBij();
