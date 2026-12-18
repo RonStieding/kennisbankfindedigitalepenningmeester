@@ -18,7 +18,15 @@ export const CHECKLIST = [
   { id: "b1", tekst: "Is het begrijpelijk op B1-niveau?" },
 ];
 
-const MAX = { titel: 200, tekst: 20000, veld: 3000 };
+// Een heel hoofdstuk mag groot zijn (tot 100.000 tekens). De chatbot laadt per vraag één hoofdstuk;
+// zijn eigen grens per hoofdstuk staat in Smooth-chat-scroll (maxChapterChars) en ligt daarboven.
+const MAX = { titel: 200, tekst: 100000, veld: 3000 };
+const VELDNAAM = {
+  nieuw_tekst: "Tekst", nieuw_titel: "Titel of vraag", hoofdstuk_titel: "Titel", hoofdstuk_omschrijving: "Korte omschrijving",
+  wat: "Wat wijzig je?", waarom: "Waarom?", bron: "Bron of onderbouwing", bijlage_titel: "Titel van de bijlage",
+  bijlage_omschrijving: "Omschrijving van de bijlage",
+};
+const getal = (n) => n.toLocaleString("nl-NL");
 const SOORTEN = ["wijzigen", "toevoegen", "verwijderen", "nieuw_hoofdstuk", "bijlage_toevoegen", "bijlage_wijzigen", "bijlage_verwijderen"];
 const BIJLAGESOORTEN = ["download", "template", "stappenplan", "link"];
 const IS_BIJLAGE = (soort) => soort.startsWith("bijlage_");
@@ -47,8 +55,11 @@ async function inTransactie(werk) {
 
 function veld(invoer, naam, max, verplicht = true) {
   const w = schoon(invoer?.[naam], max);
-  if (w && typeof w === "object" && w.teLang) throw fout(400, `Het veld "${naam}" is te lang (maximaal ${max} tekens).`);
-  if (verplicht && !w) throw fout(400, `Vul het veld "${naam}" in.`);
+  const label = VELDNAAM[naam] || naam;
+  if (w && typeof w === "object" && w.teLang) {
+    throw fout(400, `"${label}" is te lang: ${getal(w.tekst.length)} tekens, maximaal ${getal(max)}. Maak de tekst korter of splits hem in twee hoofdstukken.`);
+  }
+  if (verplicht && !w) throw fout(400, `Vul het veld "${label}" in.`);
   return w || null;
 }
 
